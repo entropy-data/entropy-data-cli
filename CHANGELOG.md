@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add `entropy-data semanticmodels list|get|yaml|put|delete|import-from-git` for the semantic models under `/api/semanticmodels`, addressed by ID. `semanticmodels branches list|create|get|delete|yaml|put|changes|conflicts|rebase|merge` works a draft of a model; `rebase` takes `--mine` and `--theirs` with the element key of a conflict. `semanticmodels gitconnection get|put|delete|pull|push|push-pr` manages its git connection. `insights semantic-models` stays for the models of Insights, addressed by name.
 - `access list` takes `--use-case <id>` (preview) to list only the access agreements that cite a use case.
 - Add `entropy-data integrations writers` for the integrations that write to a data platform, of every kind: `kinds`, `list`, `get`, `put` (from a file as `get` prints it, with `--name` and `--enabled/--disabled`), `delete`, `written` (what the integration wrote, with `--what` for a kind with several lists and `--state`), `queue`, `retry-failed` and `discard-queue`. The kinds are `unity-catalog-metadata`, `unity-catalog-access`, `databricks-knowledge-pages`, `knowledge-catalog-metadata`, `glue-catalog-metadata`, `glue-business-context`, `snowflake-metadata`, `postgres-metadata` and `fabric-ontology`. `integrations unity-catalog-metadata` stays as it is.
 

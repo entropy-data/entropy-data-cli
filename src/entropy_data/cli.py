@@ -248,6 +248,7 @@ from entropy_data.commands.organization import organization_app  # noqa: E402
 from entropy_data.commands.policies import policies_app  # noqa: E402
 from entropy_data.commands.schemas import schemas_app  # noqa: E402
 from entropy_data.commands.search import search_app  # noqa: E402
+from entropy_data.commands.semanticmodels import semanticmodels_app  # noqa: E402
 from entropy_data.commands.semantics import semantics_app  # noqa: E402
 from entropy_data.commands.settings import settings_app  # noqa: E402
 from entropy_data.commands.sourcesystems import sourcesystems_app  # noqa: E402
@@ -299,6 +300,9 @@ app.add_typer(
 app.add_typer(search_app, name="search", help="Search across resources.")
 app.add_typer(insights_app, name="insights", help="EXPERIMENTAL Insights dashboards and semantic models.")
 app.add_typer(semantics_app, name="semantics", help="EXPERIMENTAL semantics API.")
+app.add_typer(
+    semanticmodels_app, name="semanticmodels", help="Manage semantic models, their branches and git connection."
+)
 app.add_typer(usage_app, name="usage", help="Manage usage (OpenTelemetry traces).")
 app.add_typer(import_app, name="import", help="Import organization exports.")
 app.add_typer(export_app, name="export", help="Export organization state to a local YAML tree.")

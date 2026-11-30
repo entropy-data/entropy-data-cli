@@ -73,6 +73,25 @@ RESOURCE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("Conflicted", "conflicted"),
     ],
     "datacontract-branch-changes": [("Element", "key"), ("Op", "op"), ("Impact", "impact")],
+    "semanticmodels": [("Name", "name"), ("Version", "version")],
+    "semanticmodel-branches": [
+        ("Name", "name"),
+        ("Changes", "change_count"),
+        ("Behind", "behind_model"),
+        ("Conflicted", "conflicted"),
+    ],
+    "semanticmodel-branch-changes": [
+        ("Element", "key"),
+        ("Type", "element_type"),
+        ("Op", "op"),
+        ("Impact", "impact"),
+    ],
+    "semanticmodel-branch-conflicts": [
+        ("Element", "key"),
+        ("Type", "element_type"),
+        ("Name", "name"),
+        ("Reason", "reason"),
+    ],
     "semantic-branches": [
         ("Name", "name"),
         ("Namespace", "namespace"),
