@@ -30,6 +30,10 @@ def list_access(
         Optional[str],
         typer.Option("--consumer-type", help="Filter by consumer type (e.g. team, user, dataProduct)."),
     ] = None,
+    use_case: Annotated[
+        Optional[str],
+        typer.Option("--use-case", help="Filter to the access agreements that cite this use case (ID; preview)."),
+    ] = None,
     output: Annotated[Optional[OutputFormat], typer.Option("--output", "-o", help="Output format.")] = None,
 ) -> None:
     """List all access agreements."""
@@ -45,6 +49,8 @@ def list_access(
             params["consumerDataProductId"] = consumer_dataproduct
         if consumer_type:
             params["consumerType"] = consumer_type
+        if use_case:
+            params["useCase"] = use_case
         data, has_next = client.list_resources(RESOURCE_PATH, params=params)
         print_resource_list(data, RESOURCE_TYPE, fmt, has_next_page=has_next, page=page)
     except Exception as e:

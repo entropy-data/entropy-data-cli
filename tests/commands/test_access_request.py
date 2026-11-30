@@ -148,6 +148,15 @@ def test_list_with_filters(monkeypatch, tmp_path):
 
 
 @respx.mock
+def test_list_filters_by_use_case(monkeypatch, tmp_path):
+    _setup(monkeypatch, tmp_path)
+    respx.get(f"{BASE_URL}/api/access").mock(return_value=httpx.Response(200, json=[]))
+    result = runner.invoke(app, ["access", "list", "--use-case", "churn-analysis"])
+    assert result.exit_code == 0
+    assert "useCase=churn-analysis" in str(respx.calls[0].request.url)
+
+
+@respx.mock
 def test_list_without_filters(monkeypatch, tmp_path):
     _setup(monkeypatch, tmp_path)
     respx.get(f"{BASE_URL}/api/access").mock(return_value=httpx.Response(200, json=[]))
@@ -157,6 +166,7 @@ def test_list_without_filters(monkeypatch, tmp_path):
     assert "providerDataProductId" not in qs
     assert "consumerDataProductId" not in qs
     assert "consumerType" not in qs
+    assert "useCase" not in qs
 
 
 @respx.mock
