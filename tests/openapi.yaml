@@ -8200,6 +8200,247 @@ paths:
           $ref: "#/components/responses/Forbidden"
         404:
           $ref: "#/components/responses/NotFound"
+  /api/integrations/databricks-knowledge-pages:
+    get:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: List Databricks knowledge page integrations
+      description: >-
+        The integrations that write the semantic namespaces to Databricks Discover: a domain per namespace below
+        one parent domain, and a published page per concept. They belong to the organization, not to a team; a key
+        limited to teams sees none. The knowledge API of Databricks is a beta.
+      operationId: listDatabricksKnowledgePagesIntegrations
+      parameters:
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+          required: false
+          description: Filter to integrations that write, or to those switched off.
+      responses:
+        200:
+          description: The integrations, without credential and status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DatabricksKnowledgePagesIntegration'
+  /api/integrations/databricks-knowledge-pages/{integration}:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: Get a Databricks knowledge page integration
+      description: >-
+        The integration with its credential (without the secret: the host and the client) and its `status`: the
+        pages it wrote, the events that wait, and its task.
+      operationId: getDatabricksKnowledgePagesIntegration
+      responses:
+        200:
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabricksKnowledgePagesIntegration'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Integration not found, or the API key cannot see it.
+    put:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: Create or update a Databricks knowledge page integration
+      description: |
+        Create the integration, or change the name, the credential, the parent domain, the selected namespaces
+        and the enabled state of an existing one. The credential is required on create; omit it on update to keep
+        the stored credential. A new integration writes the selected semantic namespaces shortly after.
+
+        `parentDomain` names the domain in Databricks that holds one subdomain per semantic namespace; a new
+        integration without one takes the name of the organization. `namespaces` limits the integration to some
+        semantic namespaces; without a selection it writes every namespace. The pages of a namespace taken out of
+        the selection are deleted with the next write.
+
+        The service principal needs the Workspace access entitlement and, with a scoped secret, the scopes
+        `knowledge`, `domains` and `tags`.
+
+        Requires `INGESTION_EDIT` with organization-wide authority (an organization key, or a user key whose
+        user holds the permission).
+      operationId: putDatabricksKnowledgePagesIntegration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabricksKnowledgePagesIntegrationRequest'
+      responses:
+        200:
+          description: The integration was updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabricksKnowledgePagesIntegration'
+        201:
+          description: The integration was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabricksKnowledgePagesIntegration'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: >-
+            The name is missing, the credential is missing on create, or host, client or secret is missing.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        409:
+          description: Another integration, such as an asset import, has this id.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The externalId in the body does not match the one in the path.
+    delete:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: Delete a Databricks knowledge page integration
+      description: |
+        Delete the integration together with its waiting events, its records of what it wrote, and its task. The
+        domains and pages already written to Databricks stay as they are. Requires `INGESTION_EDIT` with organization-wide
+        authority.
+      operationId: deleteDatabricksKnowledgePagesIntegration
+      responses:
+        204:
+          description: The integration was deleted.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/databricks-knowledge-pages/{integration}/items:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: List what the integration wrote
+      description: >-
+        The domains, then the pages, each with the semantic namespace and the state of the last write. A page
+        that failed does not hold back the other pages of its namespace.
+      operationId: listDatabricksKnowledgePagesItems
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [in_sync, failed]
+          required: false
+          description: Filter to items in a specific state.
+        - in: query
+          name: kind
+          schema:
+            type: string
+            enum: [domain, page]
+          required: false
+          description: Filter to items of a kind.
+      responses:
+        200:
+          description: The items, the domains first, then the pages by namespace and title.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DatabricksKnowledgePagesItem'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/databricks-knowledge-pages/{integration}/queue:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: List the queue of the integration
+      description: >-
+        The changes the integration has not written yet, oldest first: which application event, for which semantic
+        namespace or concept, how often it was tried and what went wrong.
+      operationId: listDatabricksKnowledgePagesQueue
+      responses:
+        200:
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DatabricksKnowledgePagesQueueEntry'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/databricks-knowledge-pages/{integration}/items/retry-failed:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: Write the failed namespaces again
+      description: >-
+        Ask the integration to write every semantic namespace again that has the state `failed`. The write runs on
+        the integration's task shortly after. Requires `INGESTION_EDIT`.
+      operationId: retryFailedDatabricksKnowledgePagesItems
+      responses:
+        200:
+          description: The number of semantic namespaces that are written again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabricksKnowledgePagesActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/databricks-knowledge-pages/{integration}/queue/discard:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Databricks Knowledge Pages"
+      summary: Discard the queue
+      description: >-
+        Drop every change that waits for the integration. Later changes are written as usual. Requires
+        `INGESTION_EDIT`.
+      operationId: discardDatabricksKnowledgePagesQueue
+      responses:
+        200:
+          description: The number of queue entries that were discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabricksKnowledgePagesActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
   /api/integrations/fabric-ontology:
     get:
       tags:
@@ -8208,7 +8449,7 @@ paths:
       description: >-
         The integrations that write the semantic namespaces to an ontology item of a Microsoft Fabric workspace.
         They belong to the organization, not to a team; a key limited to teams sees none. The ontology item is a
-        Fabric preview, and so is this integration.
+        Fabric preview.
       operationId: listFabricOntologyIntegrations
       parameters:
         - in: query
@@ -14774,6 +15015,193 @@ components:
           type: integer
         message:
           type: string
+    DatabricksKnowledgePagesIntegration:
+      type: object
+      required:
+        - externalId
+        - name
+        - enabled
+        - namespaces
+      properties:
+        externalId:
+          type: string
+          description: User-facing identifier, unique within an organization among all integrations. The key used in all API paths.
+          example: databricks-knowledge-pages
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Databricks Knowledge Pages
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the business terms of the sales domain.
+        enabled:
+          type: boolean
+          description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
+        parentDomain:
+          type: string
+          nullable: true
+          description: The domain in Databricks that holds one subdomain per semantic namespace.
+          example: Acme
+        namespaces:
+          type: array
+          items:
+            type: string
+          description: The semantic namespaces the integration is limited to; empty when it writes every namespace.
+          example: [sales, finance]
+        credential:
+          type: object
+          nullable: true
+          description: The credential without the secret. Returned on the single-integration GET and after a PUT; omitted from the list view.
+          properties:
+            databricksHost:
+              type: string
+              description: The host of the Databricks workspace.
+              example: adb-1234567890123456.7.azuredatabricks.net
+            databricksClientId:
+              type: string
+              description: The client ID of the OAuth service principal.
+              example: 11111111-1111-1111-1111-111111111111
+        status:
+          $ref: '#/components/schemas/UnityCatalogMetadataStatus'
+    DatabricksKnowledgePagesIntegrationRequest:
+      type: object
+      required:
+        - name
+      properties:
+        externalId:
+          type: string
+          nullable: true
+          description: >-
+            Optional, as the path names the integration. A body copied from a GET carries it; it must then match the
+            id in the path, otherwise the request is rejected with 422.
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Databricks Knowledge Pages
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the business terms of the sales domain.
+        parentDomain:
+          type: string
+          nullable: true
+          description: >-
+            The domain in Databricks that holds one subdomain per semantic namespace. Omitted, the stored one stays,
+            and a new integration takes the name of the organization.
+          example: Acme
+        namespaces:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: >-
+            The semantic namespaces to write, by their identifier. Omitted, the stored selection stays, and a new
+            integration writes every namespace; an empty list is every namespace, also the ones added later.
+          example: [sales, finance]
+        credential:
+          type: object
+          nullable: true
+          description: >-
+            The OAuth service principal the integration writes with. Required on create; omit on update to keep the
+            stored credential.
+          properties:
+            databricksHost:
+              type: string
+              description: The host of the Databricks workspace.
+              example: adb-1234567890123456.7.azuredatabricks.net
+            databricksClientId:
+              type: string
+              description: The client ID of the OAuth service principal.
+              example: 11111111-1111-1111-1111-111111111111
+            databricksClientSecret:
+              type: string
+              description: The OAuth secret. Never returned.
+        enabled:
+          type: boolean
+          nullable: true
+          description: Whether the integration writes. Omitted, the state stays as it is; a new integration is enabled.
+    DatabricksKnowledgePagesItem:
+      type: object
+      required:
+        - kind
+        - state
+      properties:
+        kind:
+          type: string
+          enum: [domain, page]
+        namespace:
+          type: string
+          nullable: true
+          description: The semantic namespace; null for the parent domain.
+        conceptExternalId:
+          type: string
+          nullable: true
+          description: The concept of a page; null for a domain.
+        title:
+          type: string
+          nullable: true
+          description: The tag key of the domain or the title of the page, as written.
+        targetId:
+          type: string
+          nullable: true
+          description: The id of the domain or the resource name of the page (`pages/<id>`) in Databricks; null before the first write.
+        url:
+          type: string
+          nullable: true
+          description: Where a written page opens in Databricks; null for a domain and for a page that is not written yet.
+        state:
+          type: string
+          enum: [in_sync, failed]
+        lastError:
+          type: string
+          nullable: true
+          description: Why the last write failed, with the reason Databricks gave.
+        lastWrittenAt:
+          type: string
+          format: date-time
+          nullable: true
+    DatabricksKnowledgePagesQueueEntry:
+      type: object
+      required:
+        - eventType
+        - externalId
+        - since
+        - attempts
+      properties:
+        eventType:
+          type: string
+          description: The application event, e.g. `SemanticConceptUpdatedEvent` or `SemanticNamespaceChangedEvent`.
+        externalId:
+          type: string
+          description: The id of the semantic namespace, concept or relationship the event is about.
+        since:
+          type: string
+          format: date-time
+          description: When the change happened.
+        attempts:
+          type: integer
+          description: How often the event was tried; after eight failed attempts it is given up.
+        nextAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+    DatabricksKnowledgePagesActionResponse:
+      type: object
+      required:
+        - integrationExternalId
+        - count
+        - message
+      properties:
+        integrationExternalId:
+          type: string
+        count:
+          type: integer
+        message:
+          type: string
     FabricOntologyIntegration:
       type: object
       required:
@@ -15867,7 +16295,9 @@ components:
             `name`, `scheduleExpression`, `description`, `filters` and `assetOwnerTeamExternalId`. `externalId` is
             taken from the path. A source that can read more than assets also takes `options`: a map of what to
             read besides assets, each `true` or `false`; an option left out is off. `databricks` supports
-            `lineage`, the lineage Unity Catalog tracks for the tables and views that a data product holds. An
+            `lineage`, the lineage Unity Catalog tracks for the tables and views that a data product holds.
+            `fabric` supports `ontologies`, the ontologies of Fabric as semantic namespaces: all of them, or
+            those that `filters.ontologyIncludePatterns` names, each `<workspace>/<ontology>/<namespace>`. An
             option the source does not support is refused.
           example:
             source: snowflake
