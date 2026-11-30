@@ -130,6 +130,12 @@ RESOURCE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("Enabled", "enabled"),
         ("Latest Run", "latestRun.status"),
     ],
+    "writer-integrations": [
+        ("ID", "externalId"),
+        ("Name", "name"),
+        ("Enabled", "enabled"),
+        ("Description", "description"),
+    ],
     "unity-catalog-metadata-integrations": [
         ("ID", "externalId"),
         ("Name", "name"),
