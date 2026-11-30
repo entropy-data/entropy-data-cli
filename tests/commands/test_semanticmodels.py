@@ -125,7 +125,7 @@ def test_a_branch_is_created_written_reviewed_and_merged(monkeypatch, tmp_path):
     respx.get(f"{PATH}/crm/branches").mock(return_value=httpx.Response(200, json=[BRANCH]))
     respx.post(f"{PATH}/crm/branches").mock(return_value=httpx.Response(201, json=BRANCH))
     respx.get(branch).mock(return_value=httpx.Response(200, json=BRANCH))
-    respx.get(f"{branch}/document").mock(return_value=httpx.Response(200, json=CRM))
+    respx.get(f"{branch}/semantic_model.yaml").mock(return_value=httpx.Response(200, text="name: crm\n# branch\n"))
     respx.put(f"{branch}/document").mock(return_value=httpx.Response(200, json=BRANCH))
     change = {"key": "metric:aov", "element_type": "metric", "name": "aov", "op": "add", "impact": "additive"}
     respx.get(f"{branch}/changes").mock(return_value=httpx.Response(200, json=[{**change, "fields": []}]))
@@ -140,8 +140,8 @@ def test_a_branch_is_created_written_reviewed_and_merged(monkeypatch, tmp_path):
     assert json.loads(respx.calls[1].request.content) == {"name": "add-aov"}
 
     assert _models("branches", "get", "crm", "add-aov", "-o", "json").exit_code == 0
-    result = _models("branches", "document", "crm", "add-aov")
-    assert result.exit_code == 0 and json.loads(result.output)["name"] == "crm", result.output
+    result = _models("branches", "yaml", "crm", "add-aov")
+    assert result.exit_code == 0 and "# branch" in result.output, result.output
 
     file = tmp_path / "crm.json"
     file.write_text(json.dumps(CRM))

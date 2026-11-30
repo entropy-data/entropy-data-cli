@@ -252,15 +252,24 @@ def delete_branch(id: IdArgument, branch: BranchArgument) -> None:
         handle_error(e)
 
 
-@branches_app.command("document")
-def document_of_branch(id: IdArgument, branch: BranchArgument, output: OutputOption = None) -> None:
-    """Get the branch's Ossie document. For YAML as stored, use 'semanticmodels yaml <id> --branch <branch>'."""
-    from entropy_data.cli import get_client, get_output_format, handle_error
+@branches_app.command("yaml")
+def yaml_branch(
+    id: IdArgument,
+    branch: BranchArgument,
+    out_file: Annotated[
+        Optional[Path], typer.Option("--file", "-f", help="Write YAML to this file. Defaults to stdout.")
+    ] = None,
+) -> None:
+    """Get the branch's document as semantic_model.yaml."""
+    from entropy_data.cli import get_client, handle_error
 
-    fmt = output or get_output_format()
     try:
-        data = get_client().http.get_json(f"/api/{_branch_path(id, branch)}/document")
-        print_data(data, OutputFormat.json if fmt == OutputFormat.table else fmt)
+        text = get_client().http.get_text(f"/api/{_branch_path(id, branch)}/semantic_model.yaml")
+        if out_file is not None:
+            out_file.write_text(text)
+            print_success(f"Branch '{branch}' of semantic model '{id}' written to {out_file}.")
+        else:
+            print(text)
     except Exception as e:
         handle_error(e)
 
