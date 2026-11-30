@@ -43,6 +43,8 @@ LIST_ENDPOINTS = {
     "insights-semantic-models": "/api/insights/semantic-models",
     "integrations": "/api/integrations/ingest",
     "unity-catalog-metadata-integrations": "/api/integrations/unity-catalog-metadata",
+    # Every kind of writing integration lists the same fields; the first kind stands for all.
+    "writer-integrations": "/api/integrations/unity-catalog-metadata",
     "unity-catalog-metadata-tables": "/api/integrations/unity-catalog-metadata/{integration}/tables",
     "unity-catalog-metadata-queue": "/api/integrations/unity-catalog-metadata/{integration}/queue",
     "integration-runs": "/api/integrations/ingest/{integration}/runs",

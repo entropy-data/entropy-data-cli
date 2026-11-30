@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `entropy-data integrations writers` for the integrations that write to a data platform, of every kind: `kinds`, `list`, `get`, `put` (from a file as `get` prints it, with `--name` and `--enabled/--disabled`), `delete`, `written` (what the integration wrote, with `--what` for a kind with several lists and `--state`), `queue`, `retry-failed` and `discard-queue`. The kinds are `unity-catalog-metadata`, `unity-catalog-access`, `databricks-knowledge-pages`, `knowledge-catalog-metadata`, `glue-catalog-metadata`, `glue-business-context`, `snowflake-metadata`, `postgres-metadata` and `fabric-ontology`. `integrations unity-catalog-metadata` stays as it is.
+
 ## [0.3.32]
 
 - Add the global option `--no-trust-env` (env `ENTROPY_DATA_TRUST_ENV=false`) to ignore the proxy and certificate environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) and connect directly.

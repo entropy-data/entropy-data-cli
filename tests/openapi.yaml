@@ -39,6 +39,14 @@ tags:
     externalDocs:
       description: Open Data Contract Standard (ODCS)
       url: https://bitol-io.github.io/open-data-contract-standard/
+  - name: Semantic Models
+    description: >-
+      Semantic models describe datasets, their fields, relationships and metrics for BI tools and AI agents, in the
+      [Apache Ossie](https://github.com/apache/ossie) format.
+      Datasets, fields and metrics can link to concepts of the ontology through `ENTROPY_DATA` nonportable extensions.
+      A semantic model can belong to a data product, which it names as `dataProduct` in its root `ENTROPY_DATA`
+      nonportable extension. The data product is optional, and a data product has at most one semantic model.
+      The API reads and writes the Ossie document as JSON; the YAML form is available as `semantic_model.yaml`.
   - name: Access
     description: Access (formerly known as "Data Usage Agreements") represents the edges in the graph. They connect a consuming data product with an output port of a providing data product. When active, the consumer should be able to access the data.
   - name: Source Systems
@@ -92,7 +100,7 @@ tags:
   - name: "Integrations: Ingest"
     description: >-
       Native integrations that ingest assets from external data platforms (Snowflake, Databricks, BigQuery, Postgres,
-      MySQL, MariaDB, MSSQL, Exasol, Glue, Alation, Fabric, Power BI). List configured integrations, inspect their
+      MySQL, MariaDB, MSSQL, Exasol, Glue, Redshift, Alation, Fabric and Power BI, Dremio, Trino, QuickSight). List configured integrations, inspect their
       provider-specific configuration, view past ingestion runs, and trigger or cancel a manual run. The paths under
       `/api/integrations/ingest` replace the same operations directly under `/api/integrations`, which are deprecated.
   - name: "Integrations: Unity Catalog Metadata"
@@ -451,7 +459,9 @@ paths:
     delete:
       summary: Delete a data product
       operationId: deleteDataProduct
-      description: Deletes a data product by its ID. The data product must not be used in an active access.
+      description: >-
+        Deletes a data product by its ID. The data product must not be used in an active access. The semantic model of
+        the data product, if it has one, stays: it is saved without `dataProduct`, as a new version.
       tags:
         - Data Products
       responses:
@@ -643,6 +653,9 @@ paths:
             'application/json':
               schema:
                 $ref: '#/components/schemas/GitConnectionResponse'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: Repository URL cannot be used with the git provider
         404:
           $ref: "#/components/responses/NotFound"
           description: Credential with the specified `gitCredentialExternalId` not found
@@ -1563,6 +1576,9 @@ paths:
             'application/json':
               schema:
                 $ref: '#/components/schemas/GitConnectionResponse'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: Repository URL cannot be used with the git provider
         404:
           $ref: "#/components/responses/NotFound"
           description: Credential with the specified `gitCredentialExternalId` not found
@@ -1941,14 +1957,14 @@ paths:
         changed servers and schema objects.
 
         Only a structural change to a schema object, a property, a server or a quality rule carries
-        to people. An addition, a modification and a removal reach the implementing output ports
-        and their consumers; an addition takes nothing from a consumer, who is listed to be told.
-        The same holds for a schema object or a property that comes to reference another concept. A reworded schema object, property or server reaches the
-        integrations only.
+        to people. A modification and a removal reach the implementing output ports and their
+        consumers. An addition takes nothing from anybody and reaches nobody (`reach` is `none`).
+        A schema object or a property that comes to reference another concept reaches the same
+        output ports and consumers, who are listed to be told. A reworded schema object, property
+        or server reaches nobody.
 
         A changed status reaches the output ports that have no status of their own, since they are
-        shown with and judged by the data contract's, and the integrations when the status enters or
-        leaves `active`. Which columns a consumer reads is not known, so every consumer of
+        shown with and judged by the data contract's. Which columns a consumer reads is not known, so every consumer of
         an affected output port is reported as `potential`.
 
         Data products the caller may not see are counted, not listed.
@@ -2044,7 +2060,7 @@ paths:
           $ref: "#/components/responses/NotFound"
           description: Branch not found
         409:
-          description: The branch conflicts with the data contract, or has no changes to merge
+          description: The branch conflicts with the data contract, or has no changes to merge; or a pull/merge request would be opened while the data contract has changes that are not in git, which the request would carry too
         422:
           description: The branch's version cannot land — it is not above the data contract's, or changes the major version — or its document is not valid; or the `route` asked for is not open to this data contract
   /api/datacontracts/{id}/branches/{branch}/test-results:
@@ -2228,6 +2244,894 @@ paths:
         422:
           $ref: "#/components/responses/UnprocessableContent"
           description: Data contract is not ODCS type or YAML parsing failed
+  /api/semanticmodels:
+    get:
+      tags:
+        - Semantic Models
+      summary: Get all semantic models
+      description: Get all semantic models of the organization as Ossie documents in JSON, sorted by name.
+      operationId: getSemanticModels
+      parameters:
+        - in: query
+          name: p
+          schema:
+            type: integer
+            minimum: 0
+          required: false
+          description: The number of the requested page, starting from 0. Each page contains a maximum of 1000 semantic models. Use the Link header with rel="next" to navigate to the next page.
+      responses:
+        200:
+          description: List of semantic models
+          headers:
+            Link:
+              description: The URL of the next page with rel="next". Absent on the last page.
+              schema:
+                type: string
+              example: </api/semanticmodels?p=1>; rel="next"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SemanticModel'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: The page number is negative
+        403:
+          $ref: "#/components/responses/Forbidden"
+  /api/semanticmodels/{id}:
+    parameters:
+      - name: id
+        in: path
+        description: >-
+          The ID of the semantic model: the `id` in the root `ENTROPY_DATA` nonportable extension, else the `name` of the
+          document, normalized to a URL-safe ID.
+        required: true
+        example: crm
+        schema:
+          type: string
+    put:
+      tags:
+        - Semantic Models
+      summary: Add or update a semantic model
+      description: >-
+        Creates or updates a semantic model. The body is the Ossie document as JSON. The `id` in the path must be equal
+        to the ID of the document to create a semantic model. To an existing semantic model, a document with another ID
+        renames it: without an `id`, a change of the `name` changes the ID. The owner team is the `owner` in the root `ENTROPY_DATA` nonportable extension. Creating
+        takes the permission SEMANTICMODEL_ADD on the owner team, updating takes SEMANTICMODEL_EDIT on the current
+        owner team, and moving to another team takes SEMANTICMODEL_ADD on that team as well. Links to the ontology
+        that do not resolve do not block the save; they are returned as warnings.
+
+
+        The root `ENTROPY_DATA` nonportable extension can name the data product that the semantic model belongs to:
+        `dataProduct`, the ID of an existing data product. The data product is optional. A data product has at most
+        one semantic model. A semantic model moves to another data product when `dataProduct` changes, if that data
+        product has no semantic model, and leaves its data product when `dataProduct` is removed. Creating a semantic
+        model for a data product, moving one to another data product, and taking one off its data product also take
+        the permission DATAPRODUCT_EDIT on the owner team of each data product concerned; without it the answer is
+        `403`. A data product that does not exist
+        does not block the save: the semantic model is saved without a data product, with the warning
+        `dataProduct.unknown`. A data product that already has another semantic model (`dataProduct.taken`) is
+        refused with `422`.
+
+
+        If somebody else saves at the same moment (the same semantic model, another one for the same data product,
+        or another one with the same ID), the answer is `409` and nothing is written. Read the semantic model again
+        and repeat the change.
+      operationId: putSemanticModel
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/SemanticModel'
+            example: {
+                "version": "0.3.0.dev0",
+                "name": "crm",
+                "description": "Customers and their orders",
+                "nonportable_extensions": [
+                  {
+                    "vendor_name": "ENTROPY_DATA",
+                    "data": {"dataProduct": "customer-revenue", "owner": "sales"}
+                  }
+                ],
+                "datasets": [
+                  {
+                    "name": "CUSTOMERS",
+                    "source": "crm.public.customers",
+                    "primary_key": ["customer_id"],
+                    "nonportable_extensions": [
+                      {
+                        "vendor_name": "ENTROPY_DATA",
+                        "data": {"semantics": [{"concept": "crm:Customer"}]}
+                      }
+                    ],
+                    "fields": [
+                      {
+                        "name": "customer_id",
+                        "expression": {
+                          "dialects": [
+                            {
+                              "dialect": "ANSI_SQL",
+                              "expression": "customer_id"
+                            }
+                          ]
+                        },
+                        "datatype": "String"
+                      }
+                    ]
+                  }
+                ]
+              }
+      responses:
+        200:
+          description: Semantic model successfully created or updated
+          headers:
+            location-html:
+              description: The URL of the semantic model in the web UI.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  warnings:
+                    type: array
+                    description: Problems that did not block the save, such as links to the ontology that do not resolve.
+                    items:
+                      $ref: '#/components/schemas/SemanticModelProblem'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: >-
+            The API key has no SEMANTICMODEL_ADD or SEMANTICMODEL_EDIT on the owner team, or the save gives a data
+            product a semantic model or takes its semantic model away, and the key has no DATAPRODUCT_EDIT on the
+            team that owns that data product.
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: Somebody else saved at the same moment. Nothing was written.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: >-
+            The document is not valid, the `id` in the path is not the ID of the document, or the document names a
+            data product that has another semantic model. The detail lists all problems.
+    get:
+      tags:
+        - Semantic Models
+      summary: Get a semantic model
+      description: Get a semantic model by its ID, as the Ossie document in JSON.
+      operationId: getSemanticModel
+      responses:
+        200:
+          description: The semantic model
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/SemanticModel'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+    delete:
+      tags:
+        - Semantic Models
+      summary: Delete a semantic model
+      description: Deletes a semantic model. Takes the permission SEMANTICMODEL_DELETE on the owner team.
+      operationId: deleteSemanticModel
+      responses:
+        204:
+          description: Semantic model was deleted
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+  /api/semanticmodels/{id}/semantic_model.yaml:
+    parameters:
+      - name: id
+        in: path
+        description: >-
+          The ID of the semantic model: the `id` in the root `ENTROPY_DATA` nonportable extension, else the `name` of the
+          document, normalized to a URL-safe ID.
+        required: true
+        example: crm
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: Get the semantic_model.yaml of a semantic model
+      operationId: getSemanticModelYaml
+      responses:
+        200:
+          description: The semantic_model.yaml
+          content:
+            'application/yaml':
+              example: |-
+                version: 0.3.0.dev0
+                name: crm
+                description: Customers and their orders
+                datasets:
+                  - name: CUSTOMERS
+                    source: crm.public.customers
+                    primary_key: [customer_id]
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+  /api/semanticmodels/import/git:
+    post:
+      tags:
+        - Semantic Models
+      summary: Import a semantic model from a Git repository
+      description: |
+        Fetches an Ossie YAML file from a Git repository, creates or updates the semantic model with the ID of the document, and connects the model to the file.
+        The document is saved under the same rules as `PUT /api/semanticmodels/{id}`. Because the import connects the
+        model, the API key also needs SEMANTICMODEL_GIT_CONNECT: on the owner team of the model that the document
+        updates, or on the owner team that the document names for a new model.
+        Credentials are resolved either explicitly via `gitCredentialExternalId` or implicitly via `gitConnectionType`/`host` matching through the credential hierarchy.
+      operationId: importSemanticModelFromGit
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/GitImportRequest'
+      responses:
+        201:
+          description: Semantic model saved and git connection established
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Credential with the specified `gitCredentialExternalId` not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: File is already connected to another resource
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: No git credentials found or the document is not a valid semantic model
+        502:
+          $ref: "#/components/responses/BadGateway"
+          description: Error communicating with the Git provider
+  /api/semanticmodels/{id}/gitconnection:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model.
+        required: true
+        example: crm
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: Get the git connection of a semantic model
+      description: Returns the git connection details including sync status and web link.
+      operationId: getSemanticModelGitConnection
+      responses:
+        200:
+          description: Git connection details
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or git connection not found
+    put:
+      tags:
+        - Semantic Models
+      summary: Create or update a git connection for a semantic model
+      description: |
+        Creates or updates the git connection for a semantic model. Requires the `SEMANTICMODEL_GIT_CONNECT` permission in the owner team of the model.
+        Credentials are resolved either explicitly via `gitCredentialExternalId` or implicitly via `gitConnectionType`/`host` matching through the credential hierarchy.
+      operationId: putSemanticModelGitConnection
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/GitConnectionRequest'
+      responses:
+        200:
+          description: Git connection created or updated
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: The repository URL is not valid for the git provider
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model, or credential with the specified `gitCredentialExternalId`, not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: File is already connected to another resource
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: No git credentials found
+    delete:
+      tags:
+        - Semantic Models
+      summary: Delete the git connection of a semantic model
+      description: Removes the git connection. The semantic model itself is not affected.
+      operationId: deleteSemanticModelGitConnection
+      responses:
+        200:
+          description: Git connection deleted
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+  /api/semanticmodels/{id}/gitconnection/pull:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model.
+        required: true
+        example: crm
+        schema:
+          type: string
+    post:
+      tags:
+        - Semantic Models
+      summary: Pull semantic model from Git
+      description: |
+        Fetches the latest version of the YAML file from the Git repository and saves it as the semantic model.
+        The document is saved under the same rules as `PUT /api/semanticmodels/{id}`.
+      operationId: pullSemanticModelFromGit
+      responses:
+        200:
+          description: Semantic model updated from Git
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or git connection not found
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: No git credentials found, or the document is not a valid semantic model
+        502:
+          $ref: "#/components/responses/BadGateway"
+          description: Error communicating with the Git provider
+  /api/semanticmodels/{id}/gitconnection/push:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model.
+        required: true
+        example: crm
+        schema:
+          type: string
+    post:
+      tags:
+        - Semantic Models
+      summary: Push semantic model to Git
+      description: |
+        Pushes the current semantic model YAML to the connected Git repository. The first push after a connect creates
+        the file. A file that changed in git since the last pull or push is not overwritten: the response is `409`.
+      operationId: pushSemanticModelToGit
+      requestBody:
+        required: false
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/GitPushRequest'
+      responses:
+        200:
+          description: Semantic model pushed to Git
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or git connection not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: The file changed in git since the last pull or push. Pull those changes first.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: No git credentials found
+        502:
+          $ref: "#/components/responses/BadGateway"
+          description: Error communicating with the Git provider
+  /api/semanticmodels/{id}/gitconnection/push-pr:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model.
+        required: true
+        example: crm
+        schema:
+          type: string
+    post:
+      tags:
+        - Semantic Models
+      summary: Push semantic model to Git as a pull request
+      description: |
+        Creates a new branch, commits the current semantic model YAML, and opens a pull request
+        targeting the connected branch. For GitLab, a merge request is created instead of a pull request.
+        All parameters are optional and have defaults from the git settings.
+      operationId: pushSemanticModelToGitAsPullRequest
+      requestBody:
+        required: false
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/GitPullRequestRequest'
+      responses:
+        200:
+          description: Pull request created
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/GitConnectionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or git connection not found
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: No git credentials found
+        502:
+          $ref: "#/components/responses/BadGateway"
+          description: Error communicating with the Git provider
+  /api/semanticmodels/{id}/branches:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model that the branches were created from.
+        required: true
+        example: crm
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: List the branches of a semantic model
+      description: List the branches of a semantic model, sorted by name.
+      operationId: getSemanticModelBranches
+      responses:
+        200:
+          description: The branches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SemanticModelBranch'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+    post:
+      tags:
+        - Semantic Models
+      summary: Create a branch
+      description: |
+        Create a branch of a semantic model. A branch is a full copy of the document of the model. You change the
+        copy, and the model does not change until the branch is merged.
+
+        The steps are the same as in the UI:
+
+        1. `POST …/branches` creates the branch.
+        2. Write the changed document with `PUT …/branches/{branch}/document`. Read what the branch changes with
+           `GET …/branches/{branch}/changes`.
+        3. `POST …/branches/{branch}/merge` saves the document of the branch as the semantic model and deletes
+           the branch.
+
+        A branch name follows the rules of git for a branch name and has no `/`. The name `main` is taken by the
+        semantic model itself. Two branches of one model cannot have names that differ only in case.
+
+        Takes the permission SEMANTICMODEL_BRANCH_ADD or SEMANTICMODEL_EDIT on the owner team.
+      operationId: createSemanticModelBranch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  description: The name of the branch.
+                  example: add-average-order-value
+      responses:
+        201:
+          description: The branch was created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticModelBranch'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key has neither SEMANTICMODEL_BRANCH_ADD nor SEMANTICMODEL_EDIT on the owner team
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: The semantic model already has a branch with this name
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The name is missing or is not a valid branch name
+  /api/semanticmodels/{id}/branches/{branch}:
+    parameters:
+      - name: id
+        in: path
+        description: The ID of the semantic model that the branch was created from.
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        description: The name of the branch.
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: Get a branch
+      description: >-
+        Get the metadata of a branch: how many elements it changes, whether the semantic model changed since the
+        branch was created or last updated from it, and the conflicts of the last update.
+      operationId: getSemanticModelBranch
+      responses:
+        200:
+          description: The branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticModelBranch'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+    delete:
+      tags:
+        - Semantic Models
+      summary: Delete a branch
+      description: >-
+        Deletes a branch with its document. The semantic model does not change. Only the API key that created the
+        branch, or a key with the permission SEMANTICMODEL_EDIT on the owner team, can delete a branch.
+      operationId: deleteSemanticModelBranch
+      responses:
+        204:
+          description: The branch was deleted
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key did not create the branch and has no SEMANTICMODEL_EDIT on the owner team
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+  /api/semanticmodels/{id}/branches/{branch}/document:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: Get the document of a branch
+      description: Get the document of a branch as the Ossie document in JSON.
+      operationId: getSemanticModelBranchDocument
+      responses:
+        200:
+          description: The document of the branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticModel'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+    put:
+      tags:
+        - Semantic Models
+      summary: Replace the document of a branch
+      description: >-
+        Replaces the document of a branch. The body is the complete Ossie document as JSON, as for
+        `PUT /api/semanticmodels/{id}`. The semantic model does not change until the branch is merged. The document
+        must be a valid semantic model, and it must keep the ID, the owner team and the data product (`dataProduct`
+        in the root `ENTROPY_DATA` nonportable extension) of the semantic model. Links to
+        the ontology are checked when the branch is merged. Takes the permission SEMANTICMODEL_BRANCH_ADD or
+        SEMANTICMODEL_EDIT on the owner team.
+      operationId: putSemanticModelBranchDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticModel'
+      responses:
+        200:
+          description: The branch now holds the document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticModelBranch'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key has neither SEMANTICMODEL_BRANCH_ADD nor SEMANTICMODEL_EDIT on the owner team
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: Somebody else wrote the branch at the same moment. Nothing was written.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The document is not a valid semantic model, or it changes the ID, the owner team or the data product. The detail lists all problems.
+  /api/semanticmodels/{id}/branches/{branch}/semantic_model.yaml:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: Get the semantic_model.yaml of a branch
+      operationId: getSemanticModelBranchYaml
+      responses:
+        200:
+          description: The semantic_model.yaml of the branch
+          content:
+            'application/yaml':
+              schema:
+                type: string
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+  /api/semanticmodels/{id}/branches/{branch}/changes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: List the changes of a branch
+      description: >-
+        What the branch changes against the semantic model as it is now, one entry for each changed element. An
+        element is a dataset (without its fields), a field, a relationship, a metric, a nonportable extension of the
+        model, or a root property such as `description`. A new order of elements or keys is not a change.
+      operationId: getSemanticModelBranchChanges
+      responses:
+        200:
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SemanticModelBranchChange'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+  /api/semanticmodels/{id}/branches/{branch}/conflicts:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    get:
+      tags:
+        - Semantic Models
+      summary: List the conflicts of a branch
+      description: >-
+        The elements where the last update from the semantic model (`rebase` or `merge`) found that the branch and
+        the model disagree. The list is empty if that update had no conflicts, or if the branch was not updated yet.
+        A branch with conflicts cannot be merged.
+      operationId: getSemanticModelBranchConflicts
+      responses:
+        200:
+          description: The conflicts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SemanticModelBranchConflict'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+  /api/semanticmodels/{id}/branches/{branch}/rebase:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    post:
+      tags:
+        - Semantic Models
+      summary: Update a branch from its semantic model
+      description: |
+        Applies the changes of the branch to the semantic model as it is now, as "Update from main" does in the UI.
+        An element that the branch did not change takes the version of the model. An element that only the branch
+        changed stays as it is. If both changed the same element in different ways, the document of the branch is
+        not written. The disagreement is returned in `conflicts`, and the branch stays conflicted.
+
+        To resolve conflicts, send `resolutions` with one side for each element key: `mine` keeps the version of
+        the branch, `theirs` takes the version of the model. When every conflict has a resolution, the branch is
+        written and is no longer conflicted. The body is optional.
+
+        Takes the permission SEMANTICMODEL_BRANCH_ADD or SEMANTICMODEL_EDIT on the owner team.
+      operationId: rebaseSemanticModelBranch
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolutions:
+                  type: object
+                  description: The side that wins a conflict, by element key.
+                  additionalProperties:
+                    type: string
+                    enum: [mine, theirs]
+                  example:
+                    "field:CUSTOMERS::email": mine
+                    "metric:total_revenue": theirs
+      responses:
+        200:
+          description: The update ran. Read `conflicted` and `conflicts` for the result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticModelBranch'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key has neither SEMANTICMODEL_BRANCH_ADD nor SEMANTICMODEL_EDIT on the owner team
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: A resolution is neither `mine` nor `theirs`
+  /api/semanticmodels/{id}/branches/{branch}/merge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        example: crm
+        schema:
+          type: string
+      - name: branch
+        in: path
+        required: true
+        example: add-average-order-value
+        schema:
+          type: string
+    post:
+      tags:
+        - Semantic Models
+      summary: Merge a branch
+      description: |
+        Saves the document of the branch as the semantic model and deletes the branch.
+
+        The branch is first updated from the semantic model as it is now. If the branch and the model disagree,
+        the response is `409`, the branch is marked as `conflicted`, and nothing is merged. Resolve the conflicts
+        with `POST …/branches/{branch}/rebase`, then merge again. A branch that changes nothing also returns `409`.
+
+        The save follows the same rules as `PUT /api/semanticmodels/{id}`. Links to the ontology that do not
+        resolve do not block the merge; they are returned as warnings.
+
+        If the semantic model is connected to git, the merged document is pushed as the connection's auto-push
+        setting says, and the git branch that mirrors the branch is deleted.
+
+        Takes the permission SEMANTICMODEL_EDIT on the owner team.
+      operationId: mergeSemanticModelBranch
+      responses:
+        200:
+          description: The branch was merged and deleted
+          headers:
+            location-html:
+              description: URL to the semantic model in Entropy Data
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed:
+                    type: array
+                    description: The keys of the elements that the merge changed on the semantic model.
+                    items:
+                      type: string
+                      example: metric:average_order_value
+                  warnings:
+                    type: array
+                    description: Problems that did not block the merge, such as links to the ontology that do not resolve.
+                    items:
+                      $ref: '#/components/schemas/SemanticModelProblem'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key has no SEMANTICMODEL_EDIT on the owner team
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Semantic model or branch not found
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: >-
+            The branch conflicts with the semantic model, it changes nothing, or somebody else saved the semantic
+            model at the same moment. Nothing was merged. Also returned when a pull/merge request would be opened
+            while the semantic model has changes that are not in git: the request would carry them too. Also returned
+            when the git branch that mirrors the branch has commits that the branch has not taken: pull them first, or
+            the merge would delete them with the mirror.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: >-
+            The semantic model cannot be saved with the document of the branch, and the detail lists all problems. Or
+            the semantic model is connected to a git branch that takes reviewed changes only: merge the branch from
+            its page in Entropy Data, which opens a pull or merge request.
   /api/access:
     get:
       tags:
@@ -2270,6 +3174,30 @@ paths:
             enum: [team, user, dataproduct]
           required: false
           description: Filter access resources by consumer type (team, user, or dataproduct).
+        - in: query
+          name: active
+          schema:
+            type: boolean
+          required: false
+          description: Filter access resources by their `active` flag. `true` returns only active access, `false` only inactive access (requested, rejected, not yet started, or ended). Entropy Data updates the flag hourly, so an access can show the old value for up to one hour after its start or end time.
+        - in: query
+          name: updatedSince
+          schema:
+            type: string
+            format: date-time
+          required: false
+          example: "2024-01-01T00:00:00Z"
+          description: Return only access resources that were changed at or after this instant (ISO 8601 date-time with offset, for example `2024-01-01T00:00:00Z`). A change of the `active` flag by Entropy Data counts as a change. Deleted access resources are not returned. Encode a `+` offset as `%2B`.
+        - in: query
+          name: useCase
+          schema:
+            type: string
+          required: false
+          example: churn-prediction
+          description: |
+            Preview. Filter access resources by the ID of the use case they cite (`info.useCase.id`). With `active=true`, the providers
+            of the result are the data products the use case uses through access agreements, which the use case itself does not list.
+            An unknown use case, or one while Use Cases are switched off, matches nothing.
       responses:
         200:
           description: List of access resources
@@ -2417,6 +3345,7 @@ paths:
       description: |
         Without a body (or without `endTimestamp`), the access ends after the notice period of the data contract, or today if there is none.
         With an `endTimestamp` that is not in the future, the access is deactivated immediately.
+        An access that already has an end date changes only when `endTimestamp` lies before that end; otherwise the call has no effect and still answers 200.
       operationId: cancelAccess
       requestBody:
         required: false
@@ -3200,10 +4129,16 @@ paths:
         Creating a team takes TEAM_ADD on its parent, or, for a team without a parent, an organization key carrying
         TEAM_ADD. Updating a team takes TEAM_EDIT on it. An update that changes the parent also takes what creating the
         team there takes: TEAM_ADD on the new parent, or an organization key carrying TEAM_ADD to remove the parent.
+
+        `members` replaces the members of the team. Leave it out to keep them as they are. When the organization
+        manages team memberships with SCIM only, `members` must be left out or name exactly the current members.
+        Their roles can still be changed.
       operationId: addTeam
       responses:
         200:
           description: team successfully created or updated
+        409:
+          description: The organization manages team memberships with SCIM only, and `members` would add or remove a member.
         400:
           $ref: "#/components/responses/BadRequest"
           description: The parent team does not exist, or the update would move the team under itself or one of its subteams.
@@ -3802,7 +4737,7 @@ paths:
           description: Use Cases not enabled, or owner team not found
         409:
           $ref: "#/components/responses/Conflict"
-          description: Another request saved the same use case, or assigned a data product to it, at the same time; retry
+          description: Another request saved the same use case at the same time; retry
       requestBody:
         required: true
         content:
@@ -4249,7 +5184,7 @@ paths:
       tags:
         - Insights Semantic Models
       summary: Add or replace a semantic model
-      description: 'EXPERIMENTAL — this endpoint is under active development and its shape may change without backwards-compatibility guarantees. The body is a complete Ossie document. Its datasets name the table of a data product their rows come from in a custom extension with vendor_name ENTROPY_DATA, for example with data ''{"data_product": "entropy-data-marketplace-analytics", "data_contract": "entropy-data-marketplace-analytics-v1", "schema": "fct_data_product"}'', and list the fields that metrics read or that the model computes. A dataset on another data product is checked against the organization''s: the data product, which the API key must see, its data contract on one of its output ports, the contract''s table and the columns the fields read. Only metrics on tables of the Entropy Data Marketplace Analytics data product have numbers. An update that removes metrics that dashboards show needs removedMetrics. Requires a writable organization API key with the organization admin grant, or a writable user API key of an organization owner or a governance group member.'
+      description: 'EXPERIMENTAL — this endpoint is under active development and its shape may change without backwards-compatibility guarantees. The body is a complete Ossie document. Its datasets name the table of a data product their rows come from in a nonportable extension with vendor_name ENTROPY_DATA, for example with the data object {"data_product": "entropy-data-marketplace-analytics", "data_contract": "entropy-data-marketplace-analytics-v1", "schema": "fct_data_product"}, and list the fields that metrics read or that the model computes. A dataset on another data product is checked against the organization''s: the data product, which the API key must see, its data contract on one of its output ports, the contract''s table and the columns the fields read. Only metrics on tables of the Entropy Data Marketplace Analytics data product have numbers. An update that removes metrics that dashboards show needs removedMetrics. Requires a writable organization API key with the organization admin grant, or a writable user API key of an organization owner or a governance group member.'
       operationId: putInsightsSemanticModel
       parameters:
         - name: removedMetrics
@@ -5253,6 +6188,8 @@ paths:
       description: |
         Retrieve stored OpenLineage events filtered by job, run, event type, data product, and event time. All given filters apply together. Events are returned as received, newest first.
 
+        Besides the events posted here, the list holds the events integrations store, such as the Microsoft Fabric asset import. An integration stores the event of an item that no data product holds without a data product; its `entropy_data` run facet then names only the item's asset (`assetId`, `assetName`, `assetHref`).
+
         OpenLineage itself only defines sending events; this read endpoint is Entropy Data's own. Paging uses the `p` and `size` query parameters and a `Link` header, so the body stays a plain array of events.
       operationId: getLineageEvents
       parameters:
@@ -6064,7 +7001,7 @@ paths:
           name: source
           schema:
             type: string
-            enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, alation, fabric, powerbi]
+            enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, redshift, alation, fabric, dremio, trino, quicksight, openmetadata]
           required: false
           description: Filter to integrations of a specific source platform.
         - in: query
@@ -6302,7 +7239,7 @@ paths:
           name: source
           schema:
             type: string
-            enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, alation, fabric, powerbi]
+            enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, redshift, alation, fabric, dremio, trino, quicksight, openmetadata]
           required: false
           description: Filter to integrations of a specific source platform.
         - in: query
@@ -7019,6 +7956,493 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GlueCatalogMetadataActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/knowledge-catalog-metadata:
+    get:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: List Knowledge Catalog glossary integrations
+      description: >-
+        The integrations that write the semantic namespaces to Google Cloud Knowledge Catalog as business glossaries
+        and link the BigQuery tables and columns of data contracts to their terms. They belong to the organization,
+        not to a team; a key limited to teams sees none.
+      operationId: listKnowledgeCatalogMetadataIntegrations
+      parameters:
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+          required: false
+          description: Filter to integrations that write, or to those switched off.
+      responses:
+        200:
+          description: The integrations, without credential and status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KnowledgeCatalogMetadataIntegration'
+  /api/integrations/knowledge-catalog-metadata/{integration}:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: Get a Knowledge Catalog glossary integration
+      description: >-
+        The integration with its credential (without the key: the service account, the project and the locations)
+        and its `status`: what it wrote, the events that wait, and its task.
+      operationId: getKnowledgeCatalogMetadataIntegration
+      responses:
+        200:
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCatalogMetadataIntegration'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Integration not found, or the API key cannot see it.
+    put:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: Create or update a Knowledge Catalog glossary integration
+      description: |
+        Create the integration, or change the name, the credential and the enabled state of an existing one. The
+        credential is required on create; omit it on update to keep the stored credential, or omit only its
+        `serviceAccountKey` to keep the stored key and change the project or the locations. The credential is
+        checked as in the integration form: a readable key, a project, location names, and locations the project
+        has (when Google can be reached). A new integration writes every semantic namespace shortly after.
+
+        The service account needs the role `roles/dataplex.catalogEditor` in the project of the glossaries and, to
+        link tables, `roles/bigquery.metadataViewer` in the projects of the tables.
+
+        Requires `INGESTION_EDIT` with organization-wide authority (an organization key, or a user key whose
+        user holds the permission).
+      operationId: putKnowledgeCatalogMetadataIntegration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnowledgeCatalogMetadataIntegrationRequest'
+      responses:
+        200:
+          description: The integration was updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCatalogMetadataIntegration'
+        201:
+          description: The integration was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCatalogMetadataIntegration'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: >-
+            The name is missing, the credential is missing on create, the key is not a service account key, no
+            project is given or in the key, or a location is not a location of the project.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        409:
+          description: Another integration, such as an asset import, has this id.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The externalId in the body does not match the one in the path.
+    delete:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: Delete a Knowledge Catalog glossary integration
+      description: |
+        Delete the integration together with its waiting events, its records of what it wrote, and its task. The
+        glossaries and links already written to Knowledge Catalog stay as they are. Requires `INGESTION_EDIT` with
+        organization-wide authority.
+      operationId: deleteKnowledgeCatalogMetadataIntegration
+      responses:
+        204:
+          description: The integration was deleted.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/knowledge-catalog-metadata/{integration}/items:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: List what the integration wrote
+      description: >-
+        The glossaries, categories, terms and links of each semantic namespace in each location, and the
+        `definition` links from BigQuery tables and columns to terms that data contracts ask for, with the state of
+        the last write.
+      operationId: listKnowledgeCatalogMetadataItems
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [in_sync, nothing_to_write, unresolved, failed]
+          required: false
+          description: Filter to items in a specific state.
+        - in: query
+          name: kind
+          schema:
+            type: string
+            enum: [glossary, category, term, link, definition, table]
+          required: false
+          description: Filter to items of a kind.
+      responses:
+        200:
+          description: The items, ordered by namespace, kind and id.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KnowledgeCatalogMetadataItem'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/knowledge-catalog-metadata/{integration}/queue:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: List the queue of the integration
+      description: >-
+        The changes the integration has not written yet, oldest first: which application event, for which semantic
+        namespace, concept or data contract, how often it was tried and what went wrong.
+      operationId: listKnowledgeCatalogMetadataQueue
+      responses:
+        200:
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KnowledgeCatalogMetadataQueueEntry'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/knowledge-catalog-metadata/{integration}/items/retry-failed:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: Write the failed items again
+      description: >-
+        Ask the integration to write every semantic namespace and data contract again that has a `failed` or
+        `unresolved` item. The write runs on the integration's task shortly after. Requires `INGESTION_EDIT`.
+      operationId: retryFailedKnowledgeCatalogMetadataItems
+      responses:
+        200:
+          description: The number of semantic namespaces and data contracts that are written again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCatalogMetadataActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/knowledge-catalog-metadata/{integration}/queue/discard:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Knowledge Catalog Metadata"
+      summary: Discard the queue
+      description: >-
+        Drop every change that waits for the integration. Later changes are written as usual. Requires
+        `INGESTION_EDIT`.
+      operationId: discardKnowledgeCatalogMetadataQueue
+      responses:
+        200:
+          description: The number of queue entries that were discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeCatalogMetadataActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/fabric-ontology:
+    get:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: List Fabric ontology integrations
+      description: >-
+        The integrations that write the semantic namespaces to an ontology item of a Microsoft Fabric workspace.
+        They belong to the organization, not to a team; a key limited to teams sees none. The ontology item is a
+        Fabric preview, and so is this integration.
+      operationId: listFabricOntologyIntegrations
+      parameters:
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+          required: false
+          description: Filter to integrations that write, or to those switched off.
+      responses:
+        200:
+          description: The integrations, without credential and status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FabricOntologyIntegration'
+  /api/integrations/fabric-ontology/{integration}:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: Get a Fabric ontology integration
+      description: >-
+        The integration with its credential (without the secret: the tenant, the client, the workspace and the
+        ontology name) and its `status`: the namespaces it wrote, the events that wait, and its task.
+      operationId: getFabricOntologyIntegration
+      responses:
+        200:
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricOntologyIntegration'
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: Integration not found, or the API key cannot see it.
+    put:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: Create or update a Fabric ontology integration
+      description: |
+        Create the integration, or change the name, the credential, the selected namespaces and the enabled state
+        of an existing one. The credential is required on create; omit it on update to keep the stored credential,
+        or omit only its `clientSecret` to keep the stored secret, as long as tenant and client stay the same. The
+        credential is checked as in the integration form: GUIDs for tenant, client and workspace, a secret, and an
+        ontology name of letters, digits and underscores that starts with a letter. A new integration writes the
+        selected semantic namespaces shortly after.
+
+        One integration writes one ontology item. `namespaces` limits it to some semantic namespaces; without a
+        selection it writes every namespace. A namespace taken out of the selection is removed from the ontology
+        with the next write.
+
+        The service principal needs the Contributor role in the workspace, the workspace a Fabric capacity, and
+        the tenant the settings "Users can create ontology (preview) items" and "Service principals can call Fabric
+        public APIs".
+
+        Requires `INGESTION_EDIT` with organization-wide authority (an organization key, or a user key whose
+        user holds the permission).
+      operationId: putFabricOntologyIntegration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FabricOntologyIntegrationRequest'
+      responses:
+        200:
+          description: The integration was updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricOntologyIntegration'
+        201:
+          description: The integration was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricOntologyIntegration'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: >-
+            The name is missing, the credential is missing on create, tenant, client or workspace is not a GUID, the
+            secret is missing, the ontology name is not allowed, or the stored secret was entered for another
+            tenant or client.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        409:
+          description: Another integration, such as an asset import, has this id.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The externalId in the body does not match the one in the path.
+    delete:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: Delete a Fabric ontology integration
+      description: |
+        Delete the integration together with its waiting events, its records of what it wrote, and its task. The
+        ontology already written to Fabric stays as it is. Requires `INGESTION_EDIT` with organization-wide
+        authority.
+      operationId: deleteFabricOntologyIntegration
+      responses:
+        204:
+          description: The integration was deleted.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/fabric-ontology/{integration}/items:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: List what the integration wrote
+      description: >-
+        The ontology item, then each semantic namespace in it, with the number of entities, properties and
+        relationships and the state of the last write. Fabric takes the ontology as one definition, so the
+        namespaces of a write succeed or fail together.
+      operationId: listFabricOntologyItems
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [in_sync, failed]
+          required: false
+          description: Filter to items in a specific state.
+        - in: query
+          name: kind
+          schema:
+            type: string
+            enum: [ontology, namespace]
+          required: false
+          description: Filter to items of a kind.
+      responses:
+        200:
+          description: The items, the ontology first, then the namespaces by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FabricOntologyItem'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/fabric-ontology/{integration}/queue:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: List the queue of the integration
+      description: >-
+        The changes the integration has not written yet, oldest first: which application event, for which semantic
+        namespace or concept, how often it was tried and what went wrong.
+      operationId: listFabricOntologyQueue
+      responses:
+        200:
+          description: The queue.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FabricOntologyQueueEntry'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/fabric-ontology/{integration}/items/retry-failed:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: Write the failed namespaces again
+      description: >-
+        Ask the integration to write every semantic namespace again that has the state `failed`. The write runs on
+        the integration's task shortly after. Requires `INGESTION_EDIT`.
+      operationId: retryFailedFabricOntologyItems
+      responses:
+        200:
+          description: The number of semantic namespaces that are written again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricOntologyActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/fabric-ontology/{integration}/queue/discard:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Fabric Ontology"
+      summary: Discard the queue
+      description: >-
+        Drop every change that waits for the integration. Later changes are written as usual. Requires
+        `INGESTION_EDIT`.
+      operationId: discardFabricOntologyQueue
+      responses:
+        200:
+          description: The number of queue entries that were discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricOntologyActionResponse'
         403:
           $ref: "#/components/responses/Forbidden"
         404:
@@ -8077,7 +9501,7 @@ paths:
             type: string
             format: uuid
           required: false
-          description: Filter by output port ID.
+          description: Filter by output port ID. An output port ID is unique only within its data product, so add dataProductId to get the example data of one output port.
         - in: query
           name: dataContractId
           schema:
@@ -8339,7 +9763,6 @@ paths:
                         - com.datamesh-manager.events.AccessDeprovisioningStartedEvent
                         - com.datamesh-manager.events.AccessDeprovisionedEvent
                         - com.datamesh-manager.events.AccessDeprovisioningFailedEvent
-
                         - com.datamesh-manager.events.SourceSystemCreatedEvent
                         - com.datamesh-manager.events.SourceSystemUpdatedEvent
                         - com.datamesh-manager.events.SourceSystemDeletedEvent
@@ -8359,7 +9782,9 @@ paths:
                         - com.datamesh-manager.events.AssetUpdatedEvent
                         - com.datamesh-manager.events.AssetDeletedEvent
                         - com.datamesh-manager.events.TestResultsCreatedEvent
-                        - com.datamesh-manager.events.TestResultsDeletedEvent
+                        - com.datamesh-manager.events.SemanticModelCreatedEvent
+                        - com.datamesh-manager.events.SemanticModelUpdatedEvent
+                        - com.datamesh-manager.events.SemanticModelDeletedEvent
                     id:
                       type: string
                       format: uuid
@@ -8523,7 +9948,12 @@ paths:
           schema:
             type: string
           required: false
-          description: The filter string used to request a subset of resources.
+          description: >-
+            The filter string used to request a subset of resources.
+            Supported expressions: `userName eq "value"`, `displayName eq "value"`,
+            `externalId eq "value"`, `emails[value eq "value"]`, `emails.value eq "value"`
+            and `active eq true`, which can be combined with `and`. Unsupported filter expressions
+            are rejected with 400 invalidFilter.
       responses:
         '200':
           description: Successfully retrieved users list
@@ -8531,6 +9961,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ScimListResponseUsers'
+        '400':
+          description: Unsupported filter expression (SCIM error response with scimType invalidFilter)
     post:
       tags:
         - SCIM
@@ -8868,7 +10300,15 @@ paths:
       tags:
         - SCIM
       summary: Update SCIM Group
-      description: Update specific attributes of an existing SCIM group.
+      description: |
+        Update specific attributes of an existing SCIM group.
+        Supported operations: `add` and `replace` of `displayName`, `externalId` and `members`,
+        either named in `path` or as attributes of a `value` object without a `path`, and `remove`
+        of `members`: all of them, the ones listed in `value`, or the one addressed as
+        `members[value eq "id"]` in `path`. Any other operation on `members` is rejected with
+        400 and the matching SCIM error type (`invalidFilter`, `invalidPath`, `invalidValue`,
+        `invalidSyntax` or `noTarget`), and none of the operations of the request is applied.
+        Operations on attributes that are not stored are skipped.
       operationId: updateScimGroup
       parameters:
         - in: path
@@ -8890,6 +10330,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ScimGroup'
+        '400':
+          description: Unsupported patch operation on members (SCIM error response)
         '404':
           $ref: "#/components/responses/NotFound"
           description: Group not found
@@ -9090,8 +10532,29 @@ paths:
         EXPERIMENTAL Returns the entire namespace (concepts, shared properties, groups and
         relationships) as one OSI-compliant ontology YAML document — the natural unit for copying a
         namespace between instances. The namespace's own metadata travels in the document's root
-        `custom_properties`: `display_name`, `read_only` and `owner` (the owning team's external id).
-        Keys are omitted when unset.
+        `annotations`: `ed:display_name`, `ed:read_only` and `ed:owner` (the owning team's external
+        id). Keys are omitted when unset. The document declares Apache Ossie ontology version
+        `0.3.0.dev0` and validates against the Apache Ossie ontology schema. What Ossie has no
+        field for is written as an annotation of the element it belongs to, with the prefix `ed:`:
+        `ed:status`, `ed:owner`, `ed:data_type` and the like on a concept,
+        `ed:name`, `ed:relationship_type` and `ed:multiplicity` (`ManyToMany`) on a relationship,
+        `ed:namespace` on a role that reaches into another namespace, and `ed:display_name`,
+        `ed:read_only` and `ed:owner` at the root. A metric is a `ValueType` with
+        `ed:value_type: MetricType`, and a group, which Ossie does not have, an `EntityType` with
+        `ed:entity_type: GroupType`. `concept` holds a concept's id, which is what other elements refer
+        to it by. What a concept is called is written as `ed:label`, with
+        `ed:label@de` and the like a translation of it, `ed:description@de` a translation of
+        its description, and `ed:synonyms` its synonyms. A relationship that has an id is written
+        with the id as its `name` and its own name as `ed:name`. The values a property allows are
+        written as `ed:enum` and `ed:pattern`. `prefixes` declares the vocabularies of
+        the annotation keys (`ed`, and any other a key is qualified with) beside the prefixes of the namespace. The group
+        a concept is in is a relationship of the concept to the group, with `ed:relationship_type: memberOf`.
+        A verbalization names a concept in braces by its id (`{B2C/Customer} places {Sales/Order}`).
+        A one-to-many relationship is listed under the concept on its many side, as
+        `multiplicity: ManyToOne` with `ed:subject` naming the concept it is a relationship of.
+        The rest of the AI context of a concept is written as the annotations `ed:instructions` and `ed:examples`.
+        A namespace without concepts is written with one component, the built-in `Any`, since
+        Ossie requires at least one.
       operationId: getSemanticOntologyYaml
       responses:
         200:
@@ -9114,10 +10577,13 @@ paths:
         the namespace holds that the document does not mention is deleted, so a GET–edit–PUT cycle
         can remove things. Always send the full document; use the per-concept endpoints to change a
         single concept. The namespace is created if it does not exist yet, from the metadata in the
-        document's root `custom_properties` (`display_name`, `read_only`, `owner`) and the root
+        document's root `annotations` (`ed:display_name`, `ed:read_only`, `ed:owner`) and the root
         `description`. That namespace metadata still merges — keys the document omits leave stored
         values unchanged, so applying a plain OSI document does not clear a namespace's
-        configuration. Changing `owner` requires edit permission on both the current and the new
+        configuration. Documents of version `0.2.0.dev0` and `0.1.1` are still accepted, and so is
+        `custom_properties`, the name `annotations` had before Apache Ossie `0.3.0.dev0`. So are
+        documents that state the `ed:` fields beside `annotations` instead of in them (`id`,
+        `status`, `owner`, a `GroupType` concept, ...), as this endpoint wrote them before. Changing `owner` requires edit permission on both the current and the new
         owning team. Concept names must be unique within the namespace, since the document references
         concepts by name; groups are exempt.
       operationId: putSemanticOntologyYaml
@@ -9890,7 +11356,7 @@ paths:
           $ref: "#/components/responses/NotFound"
           description: Branch not found
         409:
-          description: The branch conflicts with the namespace as it now stands, or has nothing to merge.
+          description: The branch conflicts with the namespace as it now stands, or has nothing to merge. Also returned when a pull/merge request would be opened while the namespace has changes that are not in git, which the request would carry too.
         422:
           $ref: "#/components/responses/UnprocessableContent"
           description: The branch is not a valid ontology, two of its concepts share a name, or it changes the namespace's administration.
@@ -10844,7 +12310,7 @@ components:
                 additionalProperties: true
     InsightsSemanticModel:
       type: object
-      description: 'An Apache Ossie semantic model (version 0.2.0.dev0) with its datasets, relationships and metrics. A dataset is a table of a data product, named in its ENTROPY_DATA custom extension; its fields are columns of the table or computed from them, and fields with a dimension are what dashboards can group by. Metric expressions use the OSSIE_SQL_2026 dialect on the fields of the datasets. Labels, units and the timestamps a metric is dated by go in a custom extension with vendor_name ENTROPY_DATA, for example with data ''{"label": "Time to Access", "unit": "days", "time": ["access_agreement.activated_at"]}''. A metric without time is measured today and can''t be shown over time. A metric with time and "cumulative": true counts every row dated up to each point in time rather than within it, such as the data products that exist by then; with "until", timestamps in the same form, a row counts only until then, such as the access requests still waiting at each point in time. NOW() is that point in time, and PERCENTILE(x, 0.9) aggregates the 90th percentile. "rating": "data-product-score" shows a metric''s values, in percent, with the rating the organization''s Data Product Score bands give them, such as Good. The JSON schema the API validates against is at /schemas/ossie-core-schema.json.'
+      description: 'An Apache Ossie semantic model (version 0.3.0.dev0; a document of the former version 0.2.0.dev0 is accepted and stored as 0.3.0.dev0) with its datasets, relationships and metrics. A dataset is a table of a data product, named in its ENTROPY_DATA nonportable extension; its fields are columns of the table or computed from them, and fields with a dimension are what dashboards can group by. Metric expressions use the OSSIE_SQL_2026 dialect on the fields of the datasets. Labels, units and the timestamps a metric is dated by go in a nonportable extension with vendor_name ENTROPY_DATA, for example with the data object {"label": "Time to Access", "unit": "days", "time": ["access_agreement.activated_at"]}. A metric without time is measured today and can''t be shown over time. A metric with time and "cumulative": true counts every row dated up to each point in time rather than within it, such as the data products that exist by then; with "until", timestamps in the same form, a row counts only until then, such as the access requests still waiting at each point in time. NOW() is that point in time, and PERCENTILE(x, 0.9) aggregates the 90th percentile. "rating": "data-product-score" shows a metric''s values, in percent, with the rating the organization''s Data Product Score bands give them, such as Good. The JSON schema the API validates against is at /schemas/ossie-core-schema.json.'
       required:
         - version
         - name
@@ -10854,7 +12320,7 @@ components:
         version:
           type: string
           enum:
-            - 0.2.0.dev0
+            - 0.3.0.dev0
         name:
           type: string
           pattern: '^[a-z][a-z0-9_]*$'
@@ -10863,9 +12329,9 @@ components:
           type: string
         ai_context:
           description: Context for AI tools, as text or as an object with instructions, synonyms and examples.
-        custom_extensions:
+        nonportable_extensions:
           type: array
-          description: 'Vendor-specific data. The one with vendor_name ENTROPY_DATA gives the model its label and owner team, for example with data ''{"label": "Governance KPIs", "owner": "data-governance"}''.'
+          description: 'Vendor-specific data. The one with vendor_name ENTROPY_DATA gives the model its label and owner team, for example with the data object {"label": "Governance KPIs", "owner": "data-governance"}. Called `custom_extensions`, with `data` as a JSON string, before Ossie 0.3.0.dev0; that form is still accepted.'
           items:
             type: object
             required:
@@ -10876,8 +12342,8 @@ components:
               vendor_name:
                 type: string
               data:
-                type: string
-                description: A JSON document as a string.
+                type: object
+                additionalProperties: true
         datasets:
           type: array
           items:
@@ -11136,9 +12602,9 @@ components:
         dataProducts:
           type: array
           description: |
-            The data products assigned to the use case, each listed once. Approving an access
-            request that cites the use case assigns its data product. A deleted data product is
-            removed from every use case. Left out of a PUT, the assigned data products stay as they are.
+            The data products assigned to the use case, each listed once. Access agreements that
+            cite the use case don't add to this list. A deleted data product is removed from every
+            use case. Left out of a PUT, the assigned data products stay as they are.
           items:
             $ref: '#/components/schemas/UseCaseDataProduct'
     UseCaseDataProduct:
@@ -11595,11 +13061,48 @@ components:
           example: enterprise
         sso:
           $ref: '#/components/schemas/OrganizationSsoSettings'
+        ssoConnections:
+          type: array
+          description: The organization's single sign-on connections, one per identity provider or tenant. `sso` describes the primary one.
+          items:
+            $ref: '#/components/schemas/OrganizationSsoConnection'
       required:
         - vanityUrl
         - host
         - fullName
         - logoUrl
+        - ssoConnections
+    OrganizationSsoConnection:
+      type: object
+      description: One single sign-on connection of the organization.
+      properties:
+        name:
+          type: string
+          description: Display name of the connection.
+          example: Acme Germany
+        registrationId:
+          type: string
+          description: The OAuth2 client registration the connection signs in with (`azuresso`, or the registration ID chosen when the provider was set up in the admin console).
+        tenant:
+          type: string
+          nullable: true
+          description: The tenant (Entra tenant id) or issuer of the provider.
+        status:
+          type: string
+          enum: [ACTIVE, OFF]
+          description: ACTIVE signs members in, OFF does not.
+        primary:
+          type: boolean
+          description: Whether this is the primary connection, the one `sso` describes.
+        autoJoin:
+          type: boolean
+          description: Whether people who sign in through this connection join the organization on their first sign-in.
+      required:
+        - name
+        - registrationId
+        - status
+        - primary
+        - autoJoin
     OrganizationSsoSettings:
       type: object
       nullable: true
@@ -11618,7 +13121,13 @@ components:
           description: Whether new users from this SSO tenant are auto-joined to the organization.
         passwordLoginAllowed:
           type: boolean
-          description: Whether members may also sign in with a password. When false, the organization accepts single sign-on only.
+          description: Whether members may also sign in with a password or passkey. When false, the organization accepts single sign-on only. Kept for compatibility; see passwordSignIn and passkeySignIn.
+        passwordSignIn:
+          type: boolean
+          description: Whether members may sign in with a password alone (single factor). When false, MFA is enforced.
+        passkeySignIn:
+          type: boolean
+          description: Whether members may sign in with a passkey. Always true while passwordSignIn is.
       required:
         - issuer
     GitCredentialResponse:
@@ -11677,6 +13186,213 @@ components:
           description: Who last updated the credential
     DataContract:
       $ref: "schemas/odcs-json-schema-v3.1.0.json"
+    SemanticModel:
+      type: object
+      description: >-
+        An Apache Ossie semantic model, as JSON. Only the most important properties are listed
+        here; the document may hold every property of the Ossie format, such as `relationships`, `metrics`,
+        `ai_context` and `nonportable_extensions`. A document of the former version `0.2.0.dev0`, with
+        `custom_extensions` whose `data` is a JSON string, is accepted and stored as `0.3.0.dev0`.
+      additionalProperties: true
+      required:
+        - version
+        - name
+        - datasets
+      properties:
+        version:
+          type: string
+          description: The version of the Ossie format. Entropy Data returns `0.3.0.dev0`, and accepts `0.2.0.dev0` as well.
+          example: 0.3.0.dev0
+        name:
+          type: string
+          description: The name of the semantic model. It is the ID of the semantic model, unless the root `ENTROPY_DATA` nonportable extension sets an `id`. A change of the name then changes the ID.
+          example: crm
+        nonportable_extensions:
+          type: array
+          description: >-
+            Vendor extensions. One entry with the `vendor_name` `ENTROPY_DATA`, whose `data` is an object, may name
+            with the key `dataProduct` the ID of the data product that the semantic model
+            belongs to. The same object may hold `id`, `owner` (the ID of the owner team), `domain`, `status`, `tags`
+            and `semantics`.
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              vendor_name:
+                type: string
+                example: ENTROPY_DATA
+              data:
+                type: object
+                additionalProperties: true
+                example: {"dataProduct": "customer-revenue", "owner": "sales"}
+        datasets:
+          type: array
+          description: The datasets of the semantic model, each with its fields.
+          items:
+            type: object
+            additionalProperties: true
+    SemanticModelProblem:
+      type: object
+      description: A problem with a semantic model document.
+      required: [path, code, message]
+      properties:
+        path:
+          type: string
+          description: The path of the element in the document, such as `datasets[0].fields[2]`. Empty for the document as a whole.
+          example: datasets[0]
+        code:
+          type: string
+          description: A stable code of the kind of problem.
+          example: link.unresolved
+        message:
+          type: string
+          description: A description of the problem.
+          example: "The link to crm:Customer does not resolve: CONCEPT_NOT_FOUND"
+    SemanticModelBranch:
+      type: object
+      description: "A branch of a semantic model: a full copy of its document, where changes are made before they are merged into the model."
+      required: [name, semantic_model_id, change_count, behind_model, conflicted, conflicts, created_by, created_at, updated_by, updated_at]
+      properties:
+        name:
+          type: string
+          readOnly: true
+          description: The name of the branch.
+          example: add-average-order-value
+        semantic_model_id:
+          type: string
+          readOnly: true
+          description: The ID of the semantic model that the branch was created from.
+          example: crm
+        change_count:
+          type: integer
+          readOnly: true
+          description: How many elements the branch changes against the semantic model as it is now.
+        behind_model:
+          type: boolean
+          readOnly: true
+          description: Whether the semantic model changed since the branch was created or last updated from it.
+        conflicted:
+          type: boolean
+          readOnly: true
+          description: Whether the last update from the semantic model had conflicts. A conflicted branch cannot be merged.
+        conflicts:
+          type: array
+          readOnly: true
+          description: The conflicts of the last update from the semantic model. Empty if the branch is not conflicted.
+          items:
+            $ref: '#/components/schemas/SemanticModelBranchConflict'
+        created_by:
+          type: string
+          readOnly: true
+          description: Who created the branch.
+          example: api-key:0e9c6a3e-6d0c-4a2f-8f0e-2b0a9c1d7e11
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the branch was created.
+        updated_by:
+          type: string
+          readOnly: true
+          description: Who last wrote the document of the branch.
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the document of the branch was last written.
+    SemanticModelBranchConflict:
+      type: object
+      description: One element that the branch and the semantic model changed in different ways.
+      required: [key, element_type, name, reason, values]
+      properties:
+        key:
+          type: string
+          description: The element key, as `type:name`. The key of a field is `field:DATASET::name`, the key of a metric of a dataset `metric:DATASET::name`.
+          example: field:CUSTOMERS::email
+        element_type:
+          type: string
+          enum: [property, extension, dataset, field, relationship, metric]
+        name:
+          type: string
+          example: email
+        reason:
+          type: string
+          enum: [bothChanged, changedHereRemovedThere, removedHereChangedThere, bothAdded]
+          description: >-
+            `bothChanged` if the branch and the model changed the element in different ways,
+            `changedHereRemovedThere` if the branch changed an element that the model removed,
+            `removedHereChangedThere` if the branch removed an element that the model changed, and `bothAdded` if
+            both added an element with the same key but different content.
+        values:
+          type: array
+          description: >-
+            What each side has: one item for every entry of the element on which the branch and the model differ,
+            as they are now. Entries that both sides have alike are not listed. If one side has no such element
+            (`changedHereRemovedThere`, `removedHereChangedThere`), every entry of the other side is listed, and
+            the side without the element has no value.
+          items:
+            $ref: '#/components/schemas/SemanticModelBranchConflictValue'
+    SemanticModelBranchConflictValue:
+      type: object
+      description: One entry of an element in conflict, with its value on each side.
+      required: [field]
+      properties:
+        field:
+          type: string
+          description: The name of the entry of the element.
+          example: expression
+        branch:
+          type: string
+          nullable: true
+          description: >-
+            The value on the branch. A value that is no scalar is given as JSON text. Null if the branch has no
+            such entry, or no such element.
+          example: TRIM(email)
+        model:
+          type: string
+          nullable: true
+          description: >-
+            The value on the semantic model as it is now. A value that is no scalar is given as JSON text. Null if
+            the model has no such entry, or no such element.
+          example: UPPER(email)
+    SemanticModelBranchChange:
+      type: object
+      description: One element that a branch changes against its semantic model.
+      required: [key, element_type, name, op, impact, fields]
+      properties:
+        key:
+          type: string
+          description: The element key, as `type:name`. The key of a field is `field:DATASET::name`, the key of a metric of a dataset `metric:DATASET::name`.
+          example: field:CUSTOMERS::email
+        element_type:
+          type: string
+          enum: [property, extension, dataset, field, relationship, metric]
+          description: >-
+            `property` is a root property of the document such as `description`, and `extension` is a custom
+            extension of the model, by vendor name. A `dataset` is the dataset without its fields and metrics; each
+            field and each metric of a dataset is an element of its own.
+        dataset:
+          type: string
+          description: The dataset of a field or of a metric of a dataset. Not present for the other elements.
+          example: CUSTOMERS
+        name:
+          type: string
+          example: email
+        op:
+          type: string
+          enum: [add, modify, remove]
+        impact:
+          type: string
+          enum: [structural, descriptive, cosmetic]
+          description: >-
+            `structural` if the change alters what a query against the model returns, such as an added or removed
+            element, or a changed source, expression or datatype. `descriptive` if it changes only how the model
+            reads. `cosmetic` for a change of the `name` of the model.
+        fields:
+          type: array
+          description: The before and after of each changed entry of a modified element. Empty for an added or removed element.
+          items:
+            $ref: '#/components/schemas/SemanticBranchFieldChange'
     GenerateRequest:
       type: object
       description: Request body for code generation.
@@ -12124,7 +13840,7 @@ components:
             properties:
               relationshipType:
                 type: string
-                description: The type of the relationship. Use `parent` to define a parent-child relationship.
+                description: The type of the relationship. Use `parent` to define a parent-child relationship, `uses` for an asset that reads the related asset (the related asset lists it under "Used by"), and `produces` for an asset that writes the related asset (listed under "Produced by").
                 example: "parent"
               assetId:
                 type: string
@@ -12425,7 +14141,7 @@ components:
           example: Demo Snowflake
         source:
           type: string
-          enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, alation, fabric, powerbi]
+          enum: [snowflake, databricks, bigquery, postgres, mysql, mariadb, mssql, exasol, glue, redshift, alation, fabric, dremio, trino, quicksight, openmetadata]
           description: The source platform this integration ingests from.
         enabled:
           type: boolean
@@ -12456,6 +14172,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Lakehouse
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -12578,6 +14298,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Lakehouse
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -12704,6 +14428,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Data Lake
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -12745,6 +14473,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Data Lake
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -12857,6 +14589,389 @@ components:
           type: integer
         message:
           type: string
+    KnowledgeCatalogMetadataIntegration:
+      type: object
+      required:
+        - externalId
+        - name
+        - enabled
+      properties:
+        externalId:
+          type: string
+          description: User-facing identifier, unique within an organization among all integrations. The key used in all API paths.
+          example: glossaries
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Knowledge Catalog Glossaries
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
+        enabled:
+          type: boolean
+          description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
+        credential:
+          type: object
+          nullable: true
+          description: The credential without the key. Returned on the single-integration GET and after a PUT; omitted from the list view.
+          properties:
+            serviceAccountEmail:
+              type: string
+              nullable: true
+              description: The service account of the key.
+              example: entropy-data@my-project.iam.gserviceaccount.com
+            projectId:
+              type: string
+              nullable: true
+              description: The project that holds the glossaries.
+              example: my-project
+            locations:
+              type: array
+              items:
+                type: string
+              description: One glossary per location.
+              example: [global, europe-west3]
+        status:
+          $ref: '#/components/schemas/UnityCatalogMetadataStatus'
+    KnowledgeCatalogMetadataIntegrationRequest:
+      type: object
+      required:
+        - name
+      properties:
+        externalId:
+          type: string
+          nullable: true
+          description: >-
+            Optional, as the path names the integration. A body copied from a GET carries it; it must then match the
+            id in the path, otherwise the request is rejected with 422.
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Knowledge Catalog Glossaries
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
+        credential:
+          type: object
+          nullable: true
+          description: >-
+            The service account the integration writes with, and where. Required on create; omit on update to keep
+            the stored credential.
+          properties:
+            serviceAccountKey:
+              description: >-
+                The service account's JSON key: the key file's object as it is, or its content as a string. Required
+                on create; omit on update to keep the stored key. Never returned.
+              oneOf:
+                - type: object
+                  additionalProperties: true
+                - type: string
+            projectId:
+              type: string
+              nullable: true
+              description: The project that holds the glossaries. Omitted, the project of the key.
+            locations:
+              type: array
+              items:
+                type: string
+              description: >-
+                One glossary per location; omitted, `global`. Add the location of every BigQuery dataset the data
+                contracts name, such as `europe-west3` or `eu`: Knowledge Catalog keeps tables only there, so without
+                it their columns are not linked.
+              example: [global, europe-west3]
+        enabled:
+          type: boolean
+          nullable: true
+          description: Whether the integration writes. Omitted, the state stays as it is; a new integration is enabled.
+    KnowledgeCatalogMetadataItem:
+      type: object
+      required:
+        - kind
+        - targetId
+        - state
+      properties:
+        kind:
+          type: string
+          enum: [glossary, category, term, link, definition, table]
+        namespace:
+          type: string
+          nullable: true
+          description: The semantic namespace of a glossary object; null for a definition link.
+        dataContractExternalId:
+          type: string
+          nullable: true
+          description: The data contract that asks for a definition link; null for the objects of a glossary.
+        conceptExternalId:
+          type: string
+          nullable: true
+          description: The concept a category, term or definition link stands for.
+        location:
+          type: string
+          nullable: true
+          description: Null for a definition link whose table was not found in any location.
+        targetId:
+          type: string
+          description: The id in Knowledge Catalog.
+        targetName:
+          type: string
+          nullable: true
+          description: The full name of a definition link, which lives with its table's entry.
+        state:
+          type: string
+          enum: [in_sync, nothing_to_write, unresolved, failed]
+        lastError:
+          type: string
+          nullable: true
+        lastWrittenAt:
+          type: string
+          format: date-time
+          nullable: true
+    KnowledgeCatalogMetadataQueueEntry:
+      type: object
+      required:
+        - eventType
+        - externalId
+        - since
+        - attempts
+      properties:
+        eventType:
+          type: string
+          description: The application event, e.g. `SemanticConceptUpdatedEvent` or `DataContractUpdatedEvent`.
+        externalId:
+          type: string
+          description: The id of the semantic namespace, concept or data contract the event is about.
+        since:
+          type: string
+          format: date-time
+          description: When the change happened.
+        resourceVersion:
+          type: integer
+          format: int64
+          nullable: true
+          description: The revision of the resource the event stands for, where it has one.
+        attempts:
+          type: integer
+          description: How often the event was tried; after eight failed attempts it is given up.
+        nextAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+    KnowledgeCatalogMetadataActionResponse:
+      type: object
+      required:
+        - integrationExternalId
+        - count
+        - message
+      properties:
+        integrationExternalId:
+          type: string
+        count:
+          type: integer
+        message:
+          type: string
+    FabricOntologyIntegration:
+      type: object
+      required:
+        - externalId
+        - name
+        - enabled
+        - namespaces
+      properties:
+        externalId:
+          type: string
+          description: User-facing identifier, unique within an organization among all integrations. The key used in all API paths.
+          example: fabric-ontology
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Microsoft Fabric Ontology
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the semantics of the sales domain.
+        enabled:
+          type: boolean
+          description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
+        namespaces:
+          type: array
+          items:
+            type: string
+          description: The semantic namespaces the integration is limited to; empty when it writes every namespace.
+          example: [sales, finance]
+        credential:
+          type: object
+          nullable: true
+          description: The credential without the secret. Returned on the single-integration GET and after a PUT; omitted from the list view.
+          properties:
+            tenantId:
+              type: string
+              description: The Microsoft Entra tenant of the service principal.
+              example: 00000000-0000-0000-0000-000000000000
+            clientId:
+              type: string
+              description: The application (client) ID of the service principal.
+              example: 11111111-1111-1111-1111-111111111111
+            workspaceId:
+              type: string
+              description: The Fabric workspace that holds the ontology item.
+              example: 22222222-2222-2222-2222-222222222222
+            ontologyName:
+              type: string
+              description: The name of the ontology item in the workspace.
+              example: EntropyData
+        status:
+          $ref: '#/components/schemas/UnityCatalogMetadataStatus'
+    FabricOntologyIntegrationRequest:
+      type: object
+      required:
+        - name
+      properties:
+        externalId:
+          type: string
+          nullable: true
+          description: >-
+            Optional, as the path names the integration. A body copied from a GET carries it; it must then match the
+            id in the path, otherwise the request is rejected with 422.
+        name:
+          type: string
+          description: Human-readable display name.
+          example: Microsoft Fabric Ontology
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the semantics of the sales domain.
+        namespaces:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: >-
+            The semantic namespaces to write, by their identifier. Omitted, the stored selection stays, and a new
+            integration writes every namespace; an empty list is every namespace, also the ones added later.
+          example: [sales, finance]
+        credential:
+          type: object
+          nullable: true
+          description: >-
+            The service principal the integration writes with, and where. Required on create; omit on update to
+            keep the stored credential.
+          properties:
+            tenantId:
+              type: string
+              description: The Microsoft Entra tenant of the service principal, a GUID.
+              example: 00000000-0000-0000-0000-000000000000
+            clientId:
+              type: string
+              description: The application (client) ID of the service principal, a GUID.
+              example: 11111111-1111-1111-1111-111111111111
+            clientSecret:
+              type: string
+              nullable: true
+              description: >-
+                The client secret. Required on create; omit on update to keep the stored secret, which is kept only
+                for the tenant and client it was entered for. Never returned.
+            workspaceId:
+              type: string
+              description: The Fabric workspace that holds the ontology item, a GUID.
+              example: 22222222-2222-2222-2222-222222222222
+            ontologyName:
+              type: string
+              nullable: true
+              description: >-
+                The name of the ontology item: letters, digits and underscores, starting with a letter, 90
+                characters at most. Omitted, `EntropyData`. An ontology of this name that the integration did not
+                make is left alone, and the write fails.
+              example: EntropyData
+        enabled:
+          type: boolean
+          nullable: true
+          description: Whether the integration writes. Omitted, the state stays as it is; a new integration is enabled.
+    FabricOntologyItem:
+      type: object
+      required:
+        - kind
+        - entityCount
+        - propertyCount
+        - relationshipCount
+        - state
+      properties:
+        kind:
+          type: string
+          enum: [ontology, namespace]
+        namespace:
+          type: string
+          nullable: true
+          description: The semantic namespace; null for the ontology item.
+        targetId:
+          type: string
+          nullable: true
+          description: The id of the item in Fabric for the ontology, the name of the namespace in Fabric for a namespace; null before the first write.
+        entityCount:
+          type: integer
+          description: The entity types last written; for the ontology, of all its namespaces.
+        propertyCount:
+          type: integer
+          description: The properties of the entity types last written.
+        relationshipCount:
+          type: integer
+          description: The entity relationships last written.
+        state:
+          type: string
+          enum: [in_sync, failed]
+        lastError:
+          type: string
+          nullable: true
+          description: Why the last write failed, with the reason Fabric gave.
+        lastWrittenAt:
+          type: string
+          format: date-time
+          nullable: true
+    FabricOntologyQueueEntry:
+      type: object
+      required:
+        - eventType
+        - externalId
+        - since
+        - attempts
+      properties:
+        eventType:
+          type: string
+          description: The application event, e.g. `SemanticConceptUpdatedEvent` or `SemanticNamespaceChangedEvent`.
+        externalId:
+          type: string
+          description: The id of the semantic namespace, concept or relationship the event is about.
+        since:
+          type: string
+          format: date-time
+          description: When the change happened.
+        attempts:
+          type: integer
+          description: How often the event was tried; after eight failed attempts it is given up.
+        nextAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+    FabricOntologyActionResponse:
+      type: object
+      required:
+        - integrationExternalId
+        - count
+        - message
+      properties:
+        integrationExternalId:
+          type: string
+        count:
+          type: integer
+        message:
+          type: string
     GlueBusinessContextIntegration:
       type: object
       required:
@@ -12872,6 +14987,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Data Lake
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -12913,6 +15032,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Data Lake
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -13076,6 +15199,10 @@ components:
         name:
           type: string
           example: Lakehouse Access
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration grants; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -13110,6 +15237,10 @@ components:
         name:
           type: string
           example: Lakehouse Access
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -13274,6 +15405,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Warehouse
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -13406,6 +15541,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Warehouse
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -13548,6 +15687,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Shop Database
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
         enabled:
           type: boolean
           description: Whether the integration writes; a disabled one keeps storing the events that concern it and catches up once enabled again.
@@ -13587,6 +15730,10 @@ components:
           type: string
           description: Human-readable display name.
           example: Shop Database
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
         credential:
           type: object
           nullable: true
@@ -13718,7 +15865,10 @@ components:
           description: >-
             The provider's configuration, as `GET /api/integrations/ingest/{integration}` returns it: `source`,
             `name`, `scheduleExpression`, `description`, `filters` and `assetOwnerTeamExternalId`. `externalId` is
-            taken from the path.
+            taken from the path. A source that can read more than assets also takes `options`: a map of what to
+            read besides assets, each `true` or `false`; an option left out is off. `databricks` supports
+            `lineage`, the lineage Unity Catalog tracks for the tables and views that a data product holds. An
+            option the source does not support is refused.
           example:
             source: snowflake
             name: Demo Snowflake
@@ -13791,6 +15941,23 @@ components:
           format: date-time
           nullable: true
           description: Set when the run reaches a terminal status; null while running.
+        lineageEventsStored:
+          type: integer
+          nullable: true
+          description: >-
+            Lineage events the run stored, for an import that also stores lineage (Microsoft Fabric).
+            Null for an import that does not, and while running.
+        lineageItemsNotAssigned:
+          type: integer
+          nullable: true
+          description: >-
+            Items whose lineage was stored without a data product, because no data product holds their asset
+            or an asset they write. The lineage views show them next to the data products they are lineage of.
+        lineageItemsFailed:
+          type: integer
+          nullable: true
+          description: >-
+            Items whose lineage could not be stored. The run still succeeds, since its assets were imported.
     TriggerRunResponse:
       type: object
       required:
@@ -13902,7 +16069,7 @@ components:
         outputPortId:
           type: string
           format: uuid
-          description: The ID of the output port this example data belongs to.
+          description: The ID of the output port this example data belongs to. The output port must belong to the data product in dataProductId.
         dataContractId:
           type: string
           format: uuid
@@ -14241,14 +16408,19 @@ components:
             $ref: '#/components/schemas/SemanticBranchFieldChange'
     SemanticBranchFieldChange:
       type: object
+      required: [field]
       properties:
         field:
           type: string
           example: description
         before:
           type: string
+          nullable: true
+          description: The value before the change. Null if the entry was added.
         after:
           type: string
+          nullable: true
+          description: The value after the change. Null if the entry was removed.
     SemanticConcept:
       type: object
       description: |
@@ -14309,12 +16481,13 @@ components:
           type: object
           description: A free-form map of context hints used by AI features.
           additionalProperties: true
-        custom_properties:
+        annotations:
           type: object
           description: >-
-            OSI open escape hatch (PR #146). A free-form map for data not covered by the core spec —
+            Apache Ossie `annotations`. A free-form map for data not covered by the core spec —
             IRIs, owl:equivalentClass, provenance — and language-tagged literals via the `name@lang`
-            key convention (e.g. `name@de`, `description@fr`). Accepts the prior `custom_fields` name.
+            key convention (e.g. `name@de`, `description@fr`). Requests may still send it under its
+            earlier names `custom_properties` and `custom_fields`; responses use `annotations`.
           additionalProperties: true
         data_type:
           type: string
@@ -14383,11 +16556,12 @@ components:
         role_name:
           type: string
           description: An optional role name for this side of the relationship.
-        custom_properties:
+        annotations:
           type: object
           description: >-
-            OSI open escape hatch (PR #146). A free-form map for foreign role data (e.g. `rdfs:range`).
-            Only the to-side (second) role's custom_properties are persisted; the from-side is implicit.
+            Apache Ossie `annotations`. A free-form map for foreign role data (e.g. `rdfs:range`).
+            Only the to-side (second) role's annotations are persisted; the from-side is implicit.
+            Requests may still send it as `custom_properties`; responses use `annotations`.
           additionalProperties: true
     SemanticRelationship:
       type: object
@@ -14429,11 +16603,12 @@ components:
             auto-generated from the name and roles on export when omitted.
           example:
             - "{Customer} places {Order}"
-        custom_properties:
+        annotations:
           type: object
           description: >-
-            OSI open escape hatch (PR #146). A free-form map for foreign relationship data
-            (IRIs, `owl:inverseOf`, …) not covered by the core spec.
+            Apache Ossie `annotations`. A free-form map for foreign relationship data
+            (IRIs, `owl:inverseOf`, …) not covered by the core spec. Requests may still send it as
+            `custom_properties`; responses use `annotations`.
           additionalProperties: true
     OtelTracesRequest:
       type: object
@@ -14757,6 +16932,11 @@ components:
               - USE_CASE_ADD
               - USE_CASE_EDIT
               - USE_CASE_DELETE
+              - SEMANTICMODEL_ADD
+              - SEMANTICMODEL_EDIT
+              - SEMANTICMODEL_DELETE
+              - SEMANTICMODEL_BRANCH_ADD
+              - SEMANTICMODEL_GIT_CONNECT
               - SEMANTIC_NAMESPACE_ADD
               - SEMANTIC_NAMESPACE_EDIT
               - SEMANTIC_NAMESPACE_DELETE
@@ -16449,21 +18629,53 @@ components:
           format: date-time
           description: The business time when the test result was published
           example: 2023-01-01T09:15:20.705Z
-    TestResultsDeletedEvent:
+    SemanticModelCreatedEvent:
       type: object
-      description: Test results have been deleted
+      description: A semantic model was created.
       required:
         - id
         - timestamp
       properties:
         id:
           type: string
-          description: The identifier of the test results.
-          example: 2f0720d5-e7b2-4b83-90d3-421fda9be54b
+          description: The identifier of the semantic model.
+          example: orders-semantic-model
         timestamp:
           type: string
           format: date-time
-          description: The business time when the test result was deleted
+          description: The business time when the semantic model was created
+          example: 2023-01-01T09:15:20.705Z
+    SemanticModelUpdatedEvent:
+      type: object
+      description: A semantic model was updated.
+      required:
+        - id
+        - timestamp
+      properties:
+        id:
+          type: string
+          description: The identifier of the semantic model.
+          example: orders-semantic-model
+        timestamp:
+          type: string
+          format: date-time
+          description: The business time when the semantic model was updated
+          example: 2023-01-01T09:15:20.705Z
+    SemanticModelDeletedEvent:
+      type: object
+      description: A semantic model was deleted.
+      required:
+        - id
+        - timestamp
+      properties:
+        id:
+          type: string
+          description: The identifier of the semantic model.
+          example: orders-semantic-model
+        timestamp:
+          type: string
+          format: date-time
+          description: The business time when the semantic model was deleted
           example: 2023-01-01T09:15:20.705Z
     ApiSearchResource:
       type: object
@@ -16572,10 +18784,36 @@ components:
           type: boolean
           description: Indicates if the user is active. A soft-delete is currently not supported.
           default: true
+        groups:
+          type: array
+          readOnly: true
+          description: >-
+            The SCIM groups the user is a member of. Read-only: change the membership through the
+            group (`/api/scim/v2/Groups`). Omitted when the user is in no group.
+          items:
+            $ref: '#/components/schemas/ScimUserGroup'
         meta:
           $ref: '#/components/schemas/ScimMeta'
       required:
         - userName
+    ScimUserGroup:
+      type: object
+      properties:
+        value:
+          type: string
+          description: The ID of the SCIM group.
+        $ref:
+          type: string
+          format: uri
+          description: The URI of the SCIM group.
+        display:
+          type: string
+          description: The display name of the SCIM group.
+        type:
+          type: string
+          description: How the membership arises. Always `direct`.
+          enum:
+            - direct
     ScimEmail:
       type: object
       properties:

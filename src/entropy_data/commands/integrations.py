@@ -426,3 +426,11 @@ integrations_app.add_typer(
     name="unity-catalog-metadata",
     help="Integrations that write data contract metadata to Databricks Unity Catalog.",
 )
+
+from entropy_data.commands.integration_writers import integration_writers_app  # noqa: E402
+
+integrations_app.add_typer(
+    integration_writers_app,
+    name="writers",
+    help="Integrations that write to a data platform, of every kind.",
+)
