@@ -152,6 +152,7 @@ entropy-data [--version] [--connection NAME] [--output table|json|yaml] [--debug
   lineage         list | submit | delete
   schemas         get
   search          query
+  semanticmodels  list | get | yaml [--branch] | put | delete | import-from-git | gitconnection ... | branches ...
   insights        dashboards list | get | yaml | put | delete
                   semantic-models list | get | yaml | put [--removed-metrics] | delete
   semantics       namespaces list | get | put | delete | yaml | put-yaml | search
