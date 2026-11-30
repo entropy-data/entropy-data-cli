@@ -32,7 +32,7 @@ def list_access(
     ] = None,
     use_case: Annotated[
         Optional[str],
-        typer.Option("--use-case", help="Filter to the access agreements that cite this use case (ID; preview)."),
+        typer.Option("--use-case", help="Filter by the ID of the use case the access agreements cite (preview)."),
     ] = None,
     output: Annotated[Optional[OutputFormat], typer.Option("--output", "-o", help="Output format.")] = None,
 ) -> None:
