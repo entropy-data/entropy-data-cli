@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `integrations writers` knows the kind `snowflake-access`, the integrations that grant access agreements in Snowflake: `list`, `get`, `put`, `delete`, `written` (with `--what access-agreements|access-roles|team-roles`) and `retry-failed`. It needs a server that has `/api/integrations/snowflake-access`.
+
 ## [0.3.33]
 
 - Add `entropy-data semanticmodels list|get|yaml|put|delete|import-from-git` for the semantic models under `/api/semanticmodels`, addressed by ID. `semanticmodels branches list|create|get|delete|yaml|put|changes|conflicts|rebase|merge` works a draft of a model; `rebase` takes `--mine` and `--theirs` with the element key of a conflict. `semanticmodels gitconnection get|put|delete|pull|push|push-pr` manages its git connection. `insights semantic-models` stays for the models of Insights, addressed by name.

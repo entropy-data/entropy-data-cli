@@ -64,6 +64,12 @@ KINDS: dict[str, WriterKind] = {
         "Business context to the AWS Glue Data Catalog", ("tables", "glossaries"), "tables/retry-failed"
     ),
     "snowflake-metadata": WriterKind("Data contract metadata to Snowflake", ("tables",), "tables/retry-failed"),
+    "snowflake-access": WriterKind(
+        "Access agreements as grants in Snowflake",
+        ("access-agreements", "access-roles", "team-roles"),
+        "access-agreements/retry-failed",
+        has_queue=False,
+    ),
     "postgres-metadata": WriterKind("Data contract metadata to PostgreSQL", ("tables",), "tables/retry-failed"),
     "fabric-ontology": WriterKind(
         "Semantic namespaces to an ontology in Microsoft Fabric", ("items",), "items/retry-failed"
