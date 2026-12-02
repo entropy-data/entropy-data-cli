@@ -321,6 +321,9 @@ _SYNC_HELP = (
     "Not synced — users & team members, API keys, git credentials, integration and connector "
     "credentials, usage, costs, test results, events, and lineage (per-instance identity, secrets, "
     "or telemetry); organization customization, SCIM mapping, team-roles config, notification "
-    "channels, connectors, and integrations are not supported yet."
+    "channels, connectors, and integrations are not supported yet.\n\n"
+    "Order: enablers before content, rules after it. The switches of organization-features are "
+    "written before the content; the whole document, with its policies such as managedTagsPolicy, "
+    "after it, so the policies do not reject the content being copied."
 )
 app.command(name="sync", help=_SYNC_HELP)(sync_command)

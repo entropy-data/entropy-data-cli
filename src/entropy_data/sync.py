@@ -17,7 +17,13 @@ import yaml
 
 from entropy_data.client import ApiError, EntropyDataClient, NotFoundError, _validate_resource_id
 from entropy_data.output import console, error_console
-from entropy_data.resources import RESOURCE_BY_NAME, Resource, sanitize_filename, strip_audit_fields
+from entropy_data.resources import (
+    FEATURE_POLICY_FIELDS,
+    RESOURCE_BY_NAME,
+    Resource,
+    sanitize_filename,
+    strip_audit_fields,
+)
 
 
 @dataclass
@@ -495,11 +501,12 @@ FEATURES_PATH = "/api/organization/features"
 def _ensure_feature(client: EntropyDataClient, resource: Resource, source: Path, resources: list[Resource]) -> bool:
     """Make sure the target has ``resource.feature`` on before writing the resource.
 
-    ``organization-features`` is applied last (a restrictive policy in it could reject earlier
-    writes), but use cases need ``useCasesEnabled`` on the target before they and the access
-    agreements citing them are written. When the applied ``organization-features`` artifact turns
-    the switch on, switch on just that one now; the full document still applies at the end.
-    Otherwise the resource cannot be written, and the run says how to fix that.
+    The switches of an applied ``organization-features`` artifact are already written before the
+    content (``_apply_feature_switches``); this covers a run whose switches failed or that does not
+    include the artifact. Use cases need ``useCasesEnabled`` on the target before they and the access
+    agreements citing them are written. When the applied artifact turns the switch on, switch on just
+    that one now; the full document still applies at the end. Otherwise the resource cannot be
+    written, and the run says how to fix that.
     """
     try:
         current = client.http.get_json(FEATURES_PATH) or {}
@@ -527,15 +534,54 @@ def _ensure_feature(client: EntropyDataClient, resource: Resource, source: Path,
     return True
 
 
+def _apply_feature_switches(client: EntropyDataClient, source: Path, resources: list[Resource]) -> SyncResult:
+    """Write the feature switches of ``organization-features`` before any content.
+
+    Switches enable things the content needs (use cases need ``useCasesEnabled``, quality scores and
+    tests their switches), so they go first. The policies in the same document
+    (``FEATURE_POLICY_FIELDS``) restrict later writes, so the target keeps its current ones until the
+    whole document is applied after the content. The PUT replaces the whole configuration: the body
+    is the artifact without its policies plus the target's current policies.
+    """
+    result = SyncResult()
+    features = RESOURCE_BY_NAME["organization-features"]
+    artifact = _singleton_file(source, features)
+    if features not in resources or not artifact.is_file():
+        return result
+    # Only worth it when content follows: features alone are written once, at their place.
+    if not any(r.name != "organization-features" and (source / r.name).is_dir() for r in resources):
+        return result
+    wanted = strip_audit_fields(yaml.safe_load(artifact.read_text()) or {})
+    switches = {k: v for k, v in wanted.items() if k not in FEATURE_POLICY_FIELDS}
+    console.print("\n[bold]organization-features[/bold] [dim](switches first, policies after the content)[/dim]")
+    try:
+        current = client.http.get_json(FEATURES_PATH) or {}
+        held = {k: current[k] for k in FEATURE_POLICY_FIELDS if current.get(k) is not None}
+        client.http.put_json(FEATURES_PATH, {**switches, **held})
+        console.print("  [green]OK[/green]   switches")
+        result.ok += 1
+    except ApiError as e:
+        # Not fatal: the whole document still applies after the content.
+        error_console.print(f"  [red]FAIL[/red] switches: {e}")
+        result.fail += 1
+    return result
+
+
 def apply_dir(
     client: EntropyDataClient,
     source: Path,
     resources: list[Resource],
     prune: bool = False,
 ) -> SyncResult:
-    """Upsert every resource under ``source`` in dependency order, optionally pruning."""
+    """Upsert every resource under ``source`` in dependency order, optionally pruning.
+
+    Enablers before content, rules after it: the feature switches are written up front by
+    ``_apply_feature_switches``, the whole ``organization-features`` document (with its policies)
+    last, as ``RESOURCE_ORDER`` has it.
+    """
     total = SyncResult()
     imported_ids: dict[str, object] = {}
+    total.add(_apply_feature_switches(client, source, resources))
 
     for resource in resources:
         resource_dir = source / resource.name

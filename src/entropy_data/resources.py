@@ -14,6 +14,11 @@ The canonical dependency order is:
     semantic-namespaces -> semantic-ontology -> email-templates ->
     organization-features
 
+Settings that enable something are written before the content, rules that check
+writes after it: the feature switches of ``organization-features`` are applied
+before the content (see ``FEATURE_POLICY_FIELDS``: the policies among them are held
+back), the whole document after it.
+
 Pruning walks this list in reverse so dependents are removed before their
 dependencies.
 
@@ -34,8 +39,7 @@ Three resource shapes:
   flat resource, unchanged.
 * Singleton (``singleton`` set) — one org-level object read/written directly at
   ``/api/{api_path}`` (no id, no list). Artifact: ``<name>/<name>.yaml``. Not
-  prunable. ``organization-features`` is applied last so a restrictive policy it
-  carries cannot reject the resources imported before it.
+  prunable.
 """
 
 from dataclasses import dataclass
@@ -107,6 +111,17 @@ class Resource:
         return self.api_path.format(parent=parent_id)
 
 
+# The policies in ``organization/features``: they restrict what later writes may do (managed tags
+# only, changes need approval, which consumers an access agreement may have, when access counts as
+# granted). ``apply`` writes the other switches before the content and these only after it.
+FEATURE_POLICY_FIELDS = (
+    "changeProcessMode",
+    "managedTagsPolicy",
+    "autoApprovePolicy",
+    "accessProvisioningPolicy",
+    "accessRequestConsumerTypes",
+)
+
 RESOURCE_ORDER: list[Resource] = [
     Resource("teams", "teams", paginated=True, strip_members=True, topo_sort_parents=True),
     Resource("tags", "tags", paginated=True),
@@ -147,8 +162,9 @@ RESOURCE_ORDER: list[Resource] = [
     # Org-level singleton: every email type with its effective wording per language. The app only
     # stores wording that differs from the built-in text, so the full document round-trips cleanly.
     Resource("email-templates", "settings/email-templates", singleton=True),
-    # Org-level singleton. Applied last: it may carry a restrictive managedTagsPolicy
-    # that would otherwise reject tag/asset imports running earlier in the same sync.
+    # Org-level singleton. Its switches are applied before the content (apply_dir), the whole
+    # document here, after the content: its policies (FEATURE_POLICY_FIELDS), such as a
+    # managedTagsPolicy, would otherwise reject tag and asset writes earlier in the same run.
     # Requires the app-side GET/PUT /api/organization/features endpoint (entropy-data#1521).
     Resource("organization-features", "organization/features", singleton=True),
 ]

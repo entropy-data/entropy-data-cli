@@ -79,6 +79,9 @@ entropy-data settings team-roles put --file team-roles.yaml
 entropy-data settings email-templates get --output yaml > email-templates.yaml
 entropy-data settings email-templates put --file email-templates.yaml
 
+# Name the organization and upload its logo (sent as a data URL, stored like an upload on the settings page)
+entropy-data organization set --full-name "Acme Corp" --logo-file logo.svg
+
 # Approve an access agreement
 entropy-data access approve 640864de-83d4-4619-afba-ccea8037ed3a
 
@@ -146,7 +149,7 @@ entropy-data [--version] [--connection NAME] [--output table|json|yaml] [--debug
   api-keys        create | delete
   connectors      list | get | put | delete
   integrations    list | get | put | delete | runs | runs-get | runs-latest | run | cancel | writers ... | unity-catalog-metadata ...
-  organization    get | members ... | features get | put | git-credentials ...
+  organization    get | put | set | members ... | features get | put | git-credentials ...
   settings        get-customization | put-customization | get-scim-mapping | put-scim-mapping | team-roles ... | email-templates ... | dataproduct-types ... | output-port-types get | put | delete
   events          poll
   lineage         list | submit | delete
@@ -186,6 +189,12 @@ it still shows the defaults, `legacy: true`). `usecases` needs Use Cases switche
 (`useCasesEnabled`): a source with them off has none to copy, and a target with them off is
 switched on before the use cases are written when the applied `organization-features` turns them
 on; otherwise the run fails the use cases and says so.
+
+**Order: enablers before content, rules after it.** The switches of `organization-features` (for
+example `useCasesEnabled` or `qualityScoreEnabled`) are written before any content. Its policies
+(`managedTagsPolicy`, `changeProcessMode`, `autoApprovePolicy`, `accessProvisioningPolicy`,
+`accessRequestConsumerTypes`) restrict later writes, so the target keeps its own until the whole
+document is applied after the content.
 
 **Not synced:** users & team members, API keys, git credentials, integration and connector
 credentials, usage, costs, test results, events, and lineage (per-instance identity,

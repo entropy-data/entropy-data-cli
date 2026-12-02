@@ -130,16 +130,26 @@ def test_apply_usecases_switches_the_feature_on_when_the_artifact_does(monkeypat
     tree = tmp_path / "tree"
     _write(tree, "usecases", "churn.yaml", USECASE)
     _write(tree, "organization-features", "organization-features.yaml", {"useCasesEnabled": True, "mcpEnabled": True})
-    respx.get(FEATURES).mock(return_value=httpx.Response(200, json={"useCasesEnabled": None, "mcpEnabled": False}))
-    features_put = respx.put(FEATURES).mock(return_value=httpx.Response(200, json={}))
+    state = {"useCasesEnabled": None, "mcpEnabled": False}
+
+    def _put(request):
+        state.clear()
+        state.update(json.loads(request.content))
+        return httpx.Response(200, json=state)
+
+    respx.get(FEATURES).mock(side_effect=lambda request: httpx.Response(200, json=dict(state)))
+    features_put = respx.put(FEATURES).mock(side_effect=_put)
     usecase_put = respx.put(f"{USECASES}/churn").mock(return_value=httpx.Response(200))
     result = runner.invoke(app, ["apply", "dir", str(tree), "--include", "usecases,organization-features"])
     assert result.exit_code == 0, result.output
     assert usecase_put.called
-    # First the one switch on top of the target's current features, then the full document last.
+    # The switches before the content, then the full document after it; no single-switch fallback.
     early, final = (json.loads(c.request.content) for c in features_put.calls)
-    assert early == {"useCasesEnabled": True, "mcpEnabled": False}
+    assert early == {"useCasesEnabled": True, "mcpEnabled": True}
     assert final == {"useCasesEnabled": True, "mcpEnabled": True}
+    assert features_put.calls[0].request is not None
+    put_order = [c.request.url.path for c in respx.calls if c.request.method == "PUT"]
+    assert put_order.index("/api/organization/features") < put_order.index("/api/usecases/churn")
 
 
 @respx.mock
