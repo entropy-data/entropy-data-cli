@@ -1,5 +1,6 @@
 """organization put / set, and settings documents printed unwrapped."""
 
+import base64
 import json
 
 import httpx
@@ -102,3 +103,29 @@ def test_organization_put_sends_only_the_settable_fields(monkeypatch, tmp_path):
         "supportEmailAddress",
         "language",
     }
+
+
+@respx.mock
+def test_organization_set_logo_file_sends_a_data_url(monkeypatch, tmp_path):
+    _setup(monkeypatch, tmp_path)
+    logo = tmp_path / "logo.svg"
+    logo.write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    respx.get(SETTINGS).mock(return_value=httpx.Response(200, json=ORG_SETTINGS))
+    put = respx.put(SETTINGS).mock(return_value=httpx.Response(200, json={}))
+    result = runner.invoke(app, ["organization", "set", "--full-name", "Acme Group", "--logo-file", str(logo)])
+    assert result.exit_code == 0, result.output
+    sent = json.loads(put.calls.last.request.content)
+    assert sent["fullName"] == "Acme Group"
+    assert sent["logoUrl"] == "data:image/svg+xml;base64," + base64.b64encode(logo.read_bytes()).decode()
+    assert sent["supportEmailAddress"] == "data@example.com"
+    assert put.call_count == 1
+    assert "logo (uploaded)" in result.output
+
+
+def test_organization_set_logo_file_and_url_together_fails(monkeypatch, tmp_path):
+    _setup(monkeypatch, tmp_path)
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"x")
+    result = runner.invoke(app, ["organization", "set", "--logo-file", str(logo), "--logo-url", "https://x"])
+    assert result.exit_code == 2
+    assert "either --logo-file or --logo-url" in result.output

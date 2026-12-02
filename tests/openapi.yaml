@@ -4468,6 +4468,13 @@ paths:
         vanity URL, host, brand, plan, and single sign-on cannot be changed here. The request replaces
         these four fields: a field left out is cleared, `fullName` is required. Requires an
         `organization`-scoped API key with organization admin permission.
+
+        To upload a logo instead of linking one, send it as a base64 `data:` URL in `logoUrl`, for
+        example `data:image/svg+xml;base64,PHN2ZyB4bWxucz0i…`. It is stored the way the settings page
+        stores an uploaded logo: PNG, JPEG, GIF, or SVG, at most 1 MB, SVGs sanitized, within the
+        organization's image storage quota. The response's `logoUrl` is then the stored image's URL
+        (`/assets/uploaded-images/{id}`). Like the settings page, an upload stores a new image each
+        time; send a data URL only when the logo changes.
       operationId: putOrganizationSettings
       requestBody:
         required: true
@@ -4483,7 +4490,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/OrganizationSettings'
         400:
-          description: Invalid request — `fullName` missing or not 2 to 100 characters, an invalid `supportEmailAddress`, or an unsupported `language`
+          description: Invalid request — `fullName` missing or not 2 to 100 characters, an invalid `supportEmailAddress`, an unsupported `language`, or a `logoUrl` data URL that is not base64 or empty
           content:
             application/problem+json:
               schema:
@@ -4491,6 +4498,24 @@ paths:
         403:
           $ref: "#/components/responses/Forbidden"
           description: Forbidden - not an organization-scoped API key with organization admin permission
+        413:
+          description: The logo of a `logoUrl` data URL is larger than 1 MB, or would exceed the organization's image storage quota
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        415:
+          description: The logo of a `logoUrl` data URL is not a PNG, JPEG, GIF, or SVG image, or cannot be decoded
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        429:
+          description: Too many logo uploads, retry shortly
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /api/organization/gitcredentials:
     get:
       tags:
@@ -13364,7 +13389,10 @@ components:
         logoUrl:
           type: string
           nullable: true
-          description: URL of the organization logo. Null or empty removes the logo.
+          description: |
+            URL of the organization logo, or the logo itself as a base64 `data:` URL (PNG, JPEG, GIF,
+            or SVG, at most 1 MB), which is stored like a logo uploaded on the settings page and
+            replaced by the stored image's URL. Null or empty removes the logo.
           example: https://example.com/logo.png
         supportEmailAddress:
           type: string

@@ -1,5 +1,6 @@
 """Organization commands."""
 
+import base64
 import json
 from pathlib import Path
 from typing import Annotated, Optional
@@ -58,6 +59,14 @@ def get_organization(
 
 
 SETTINGS_PATH = "/api/organization/settings"
+# Media types of a logo by file extension, for its data URL; the server checks the bytes themselves.
+LOGO_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+}
 # What `put` and `set` change. The vanity URL, host, brand, plan, and SSO are read-only here.
 SETTABLE_FIELDS = ("fullName", "logoUrl", "supportEmailAddress", "language")
 
@@ -72,6 +81,9 @@ def put_organization(
     supportEmailAddress, and language are sent, everything else in it is ignored. A field the file
     leaves out is cleared (fullName is required). To change one field, use `set`. Needs an
     organization-scoped API key of an organization owner.
+
+    logoUrl takes a URL, or the logo itself as a base64 data URL (data:image/svg+xml;base64,…),
+    which the server stores like a logo uploaded on the settings page.
     """
     from entropy_data.cli import get_client, handle_error
 
@@ -87,6 +99,16 @@ def put_organization(
 def set_organization(
     full_name: Annotated[Optional[str], typer.Option("--full-name", help="Display name of the organization.")] = None,
     logo_url: Annotated[Optional[str], typer.Option("--logo-url", help="URL of the logo ('' removes it).")] = None,
+    logo_file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--logo-file",
+            help="Upload a logo from a file (PNG, JPEG, GIF, or SVG, at most 1 MB); stored like a logo uploaded on the settings page.",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+        ),
+    ] = None,
     support_email: Annotated[
         Optional[str], typer.Option("--support-email", help="Support email address ('' removes it).")
     ] = None,
@@ -97,7 +119,11 @@ def set_organization(
     """Change single organization settings, keeping the others.
 
     Reads the current settings, changes the fields given, and writes them back, e.g.
-    `entropy-data organization set --full-name "Acme Corp" --logo-url https://…/logo.svg`.
+    `entropy-data organization set --full-name "Acme Corp" --logo-file logo.svg`.
+
+    --logo-file sends the file as a base64 data URL in logoUrl; the server stores it like a logo
+    uploaded on the settings page and sets logoUrl to the stored image. --logo-url links an image
+    hosted elsewhere.
     """
     from entropy_data.cli import get_client, handle_error
 
@@ -111,8 +137,15 @@ def set_organization(
         }.items()
         if v is not None
     }
+    if logo_file is not None:
+        if logo_url is not None:
+            print_error("Give either --logo-file or --logo-url, not both.")
+            raise typer.Exit(2)
+        changes["logoUrl"] = logo_data_url(logo_file)
     if not changes:
-        print_error("Nothing to change: give at least one of --full-name, --logo-url, --support-email, --language.")
+        print_error(
+            "Nothing to change: give at least one of --full-name, --logo-url, --logo-file, --support-email, --language."
+        )
         raise typer.Exit(2)
     try:
         client = get_client()
@@ -120,9 +153,16 @@ def set_organization(
         body = {k: current.get(k) for k in SETTABLE_FIELDS}
         body.update({k: (v or None) for k, v in changes.items()})
         client.http.put_json(SETTINGS_PATH, body)
-        print_success("Organization settings saved: " + ", ".join(sorted(changes)) + ".")
+        saved = ["logo (uploaded)" if k == "logoUrl" and logo_file is not None else k for k in sorted(changes)]
+        print_success("Organization settings saved: " + ", ".join(saved) + ".")
     except Exception as e:
         handle_error(e)
+
+
+def logo_data_url(file: Path) -> str:
+    """The file as a base64 data URL, the form in which the API takes an uploaded logo."""
+    media_type = LOGO_TYPES.get(file.suffix.lower(), "application/octet-stream")
+    return f"data:{media_type};base64," + base64.b64encode(file.read_bytes()).decode("ascii")
 
 
 @members_app.command("list")
