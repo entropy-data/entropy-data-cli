@@ -4491,6 +4491,93 @@ paths:
         403:
           $ref: "#/components/responses/Forbidden"
           description: Forbidden - not an organization-scoped API key with organization admin permission
+  /api/organization/logo:
+    put:
+      tags:
+        - Organization
+      summary: Upload the organization logo
+      description: |
+        Uploads the logo of the organization that the API key is bound to. The request body is the
+        image itself: PNG, JPEG, GIF, or SVG, at most 1 MB. It is checked, SVGs are sanitized, and it
+        is stored like a logo uploaded on the organization settings page, within the organization's
+        image storage quota. `logoUrl` then points to the stored image. Requires an
+        `organization`-scoped API key with organization admin permission.
+      operationId: putOrganizationLogo
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/gif:
+            schema:
+              type: string
+              format: binary
+          image/svg+xml:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        200:
+          description: The organization settings with the new `logoUrl`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSettings'
+        400:
+          description: Empty request body
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: Forbidden - not an organization-scoped API key with organization admin permission
+        413:
+          description: The image is larger than 1 MB, or the organization's image storage quota would be exceeded
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        415:
+          description: Not a PNG, JPEG, GIF, or SVG image, or an image that cannot be decoded
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        429:
+          description: Too many uploads, retry shortly
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+    delete:
+      tags:
+        - Organization
+      summary: Remove the organization logo
+      description: |
+        Removes the logo of the organization that the API key is bound to; the header then shows the
+        product logo. Requires an `organization`-scoped API key with organization admin permission.
+      operationId: deleteOrganizationLogo
+      responses:
+        200:
+          description: The organization settings with an empty `logoUrl`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSettings'
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: Forbidden - not an organization-scoped API key with organization admin permission
   /api/organization/gitcredentials:
     get:
       tags:
