@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 - `integrations writers` knows the kind `snowflake-access`, the integrations that grant access agreements in Snowflake: `list`, `get`, `put`, `delete`, `written` (with `--what access-agreements|access-roles|team-roles`) and `retry-failed`. It needs a server that has `/api/integrations/snowflake-access`.
+- `sync`, `export dir`, and `apply dir` copy three more resources: `organization-settings` (the organization's name, logo, support email address, and language; the vanity URL, host, plan, and SSO stay with the instance), `team-roles` (only when the source uses custom team roles), and `customization`. `organization-settings` needs a server with `PUT /api/organization/settings`.
+- `sync` and `apply dir` write enablers before the content and rules after it: organization settings and team roles first, then the feature switches of `organization-features`; after the content the whole `organization-features` document with its policies (`managedTagsPolicy`, `changeProcessMode`, `autoApprovePolicy`, `accessProvisioningPolicy`, `accessRequestConsumerTypes`), and the `customization` last. Before, `organization-features` came last as a whole, and a customization that requires a field the copied content lacks would have rejected that content.
+- Add `entropy-data organization put --file` (name, logo, support email address, and language from a document as `organization get -o yaml` prints it) and `organization set --full-name/--logo-url/--support-email/--language` to change single settings. Both need `PUT /api/organization/settings` and an organization-scoped key with organization admin permission. `organization get` shows the language.
+- `settings get-customization` and `settings get-scim-mapping` with `-o yaml` print the document as the server sends it. Before, long lines were wrapped at the terminal width (80 columns when piped) and `[…]` was read as markup, so the YAML did not parse.
 
 ## [0.3.33]
 

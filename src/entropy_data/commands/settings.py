@@ -1,6 +1,5 @@
 """Settings commands."""
 
-import json
 import sys
 from pathlib import Path
 from typing import Annotated, Optional
@@ -32,11 +31,16 @@ def get_customization(
 
 
 def _print_json_or_yaml(client, path: str, fmt: OutputFormat) -> None:
-    """Print a document the API serves as JSON or YAML, in the format asked for (YAML unless json)."""
+    """Print a document the API serves as JSON or YAML, in the format asked for (YAML unless json).
+
+    Written straight to stdout, never through the Rich console: Rich wraps at the console width
+    (80 columns when piped) and reads ``[...]`` as markup, which breaks the document.
+    """
     if fmt == OutputFormat.json:
-        console.print_json(json.dumps(client.http.get_json(path)))
+        print_data(client.http.get_json(path), fmt)
     else:
-        console.print(client.http.get_text(path))
+        text = client.http.get_text(path)
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
 
 
 @settings_app.command("put-customization")

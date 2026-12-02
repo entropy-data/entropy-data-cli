@@ -320,7 +320,11 @@ _SYNC_HELP = (
     "Supported resources: " + ", ".join(r.name for r in _RESOURCE_ORDER) + ".\n\n"
     "Not synced — users & team members, API keys, git credentials, integration and connector "
     "credentials, usage, costs, test results, events, and lineage (per-instance identity, secrets, "
-    "or telemetry); organization customization, SCIM mapping, team-roles config, notification "
-    "channels, connectors, and integrations are not supported yet."
+    "or telemetry); the vanity URL, host, plan, and SSO of an organization stay with the instance. "
+    "SCIM mapping, notification channels, connectors, and integrations are not supported yet.\n\n"
+    "Order: enablers before content, rules after it. organization-settings and team-roles come first, "
+    "and the switches of organization-features are written before the content; the whole "
+    "organization-features document (with its policies, such as managedTagsPolicy) and the "
+    "customization follow after it, so neither rejects the content being copied."
 )
 app.command(name="sync", help=_SYNC_HELP)(sync_command)

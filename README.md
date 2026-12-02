@@ -176,10 +176,25 @@ idempotent PUT-by-id, so runs converge and are safe to repeat.
 
 `sync` copies **nothing by default** — name the resources to sync with `--include`.
 
-**Supported resources** (in dependency order): `teams`, `tags`, `definitions`, `policies`,
-`dataproduct-types`, `output-port-types`, `dataproductbuilders`, `sourcesystems`, `certifications`, `classification-schemes`, `assets`, `datacontracts`,
+**Supported resources** (in dependency order): `organization-settings`, `team-roles`, `teams`,
+`tags`, `definitions`, `policies`, `dataproduct-types`, `output-port-types`, `dataproductbuilders`,
+`sourcesystems`, `certifications`, `classification-schemes`, `assets`, `datacontracts`,
 `dataproducts`, `example-data`, `usecases`, `access`, `semantic-namespaces`, `semantic-ontology`,
-`email-templates`, `organization-features`.
+`email-templates`, `organization-features`, `customization`.
+
+`organization-settings` copies the organization's name, logo, support email address, and
+language; its vanity URL, host, plan, and SSO stay with the instance. `team-roles` is copied only
+when the source uses custom team roles (not in the default mode). `customization` is the
+organization's customization (custom properties, sections, required fields, ID patterns).
+
+**Order: enablers before content, rules after it.** Organization settings and team roles are
+written first, and the switches of `organization-features` (for example `useCasesEnabled`) before
+any content. The policies in `organization-features` (`managedTagsPolicy`, `changeProcessMode`,
+`autoApprovePolicy`, `accessProvisioningPolicy`, `accessRequestConsumerTypes`) restrict later
+writes, so the target keeps its own until the whole document is applied after the content; the
+`customization` comes last, because it validates every data product and data contract written
+while it is in force (a field it requires that the source's own content lacks would reject that
+content).
 
 `output-port-types` is copied only when the source has changed its output port types (not while
 it still shows the defaults, `legacy: true`). `usecases` needs Use Cases switched on
@@ -189,8 +204,8 @@ on; otherwise the run fails the use cases and says so.
 
 **Not synced:** users & team members, API keys, git credentials, integration and connector
 credentials, usage, costs, test results, events, and lineage (per-instance identity,
-secrets, or telemetry). Organization customization, SCIM mapping, team-roles configuration,
-notification channels, connectors, and integrations are **not supported yet**.
+secrets, or telemetry). SCIM mapping, notification channels, connectors, and integrations are
+**not supported yet**.
 
 ```bash
 # Preview a test -> prod sync of selected resources without writing anything.

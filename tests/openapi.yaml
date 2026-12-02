@@ -4458,6 +4458,39 @@ paths:
         404:
           $ref: "#/components/responses/NotFound"
           description: Organization not found
+    put:
+      tags:
+        - Organization
+      summary: Update organization settings
+      description: |
+        Sets the display name, logo, support email address, and language of the organization that the
+        API key is bound to: what the organization settings page changes, except the vanity URL. The
+        vanity URL, host, brand, plan, and single sign-on cannot be changed here. The request replaces
+        these four fields: a field left out is cleared, `fullName` is required. Requires an
+        `organization`-scoped API key with organization admin permission.
+      operationId: putOrganizationSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationSettings'
+      responses:
+        200:
+          description: The updated organization settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSettings'
+        400:
+          description: Invalid request — `fullName` missing or not 2 to 100 characters, an invalid `supportEmailAddress`, or an unsupported `language`
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: Forbidden - not an organization-scoped API key with organization admin permission
   /api/organization/gitcredentials:
     get:
       tags:
@@ -13291,6 +13324,11 @@ components:
           nullable: true
           description: The support email address shown to organization members.
           example: support@acme.com
+        language:
+          type: string
+          nullable: true
+          description: The organization's language as a BCP 47 tag, for system messages and AI answers of members without a profile language. Null follows the instance default.
+          example: de
         brand:
           type: string
           nullable: true
@@ -13313,6 +13351,33 @@ components:
         - fullName
         - logoUrl
         - ssoConnections
+    UpdateOrganizationSettings:
+      type: object
+      description: The organization settings that can be changed through the API.
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          description: The display name of the organization.
+          example: Acme Corp
+        logoUrl:
+          type: string
+          nullable: true
+          description: URL of the organization logo. Null or empty removes the logo.
+          example: https://example.com/logo.png
+        supportEmailAddress:
+          type: string
+          nullable: true
+          description: The support email address shown to organization members. Null removes it.
+          example: support@acme.com
+        language:
+          type: string
+          nullable: true
+          description: A supported language as a BCP 47 tag. Null follows the instance default.
+          example: de
+      required:
+        - fullName
     OrganizationSsoConnection:
       type: object
       description: One single sign-on connection of the organization.
