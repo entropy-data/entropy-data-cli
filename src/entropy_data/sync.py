@@ -251,11 +251,9 @@ def _export_singleton(client: EntropyDataClient, resource: Resource, target_dir:
 
     if not body:  # nothing configured on the source; nothing to copy
         return total
-    if resource.is_unset(body):
-        reason = resource.unset_flag or "=".join(str(x) for x in resource.unset_if)
-        console.print(f"  [dim]skipped: not configured on the source ({reason})[/dim]")
+    if resource.unset_flag and body.get(resource.unset_flag):
+        console.print(f"  [dim]skipped: not configured on the source ({resource.unset_flag})[/dim]")
         return total
-    body = resource.portable(body)
 
     target_dir.mkdir(parents=True, exist_ok=True)
     (target_dir / f"{resource.name}.yaml").write_text(
@@ -551,8 +549,7 @@ def _apply_feature_switches(client: EntropyDataClient, source: Path, resources: 
     if features not in resources or not artifact.is_file():
         return result
     # Only worth it when content follows: features alone are written once, at their place.
-    rules = {"organization-features", "customization"}
-    if not any(r.name not in rules and (source / r.name).is_dir() for r in resources):
+    if not any(r.name != "organization-features" and (source / r.name).is_dir() for r in resources):
         return result
     wanted = strip_audit_fields(yaml.safe_load(artifact.read_text()) or {})
     switches = {k: v for k, v in wanted.items() if k not in FEATURE_POLICY_FIELDS}
@@ -578,9 +575,9 @@ def apply_dir(
 ) -> SyncResult:
     """Upsert every resource under ``source`` in dependency order, optionally pruning.
 
-    Enablers before content, rules after it: the order of ``RESOURCE_ORDER`` (organization settings
-    and team roles first; ``organization-features`` and ``customization`` last), plus the feature
-    switches written up front by ``_apply_feature_switches``.
+    Enablers before content, rules after it: the feature switches are written up front by
+    ``_apply_feature_switches``, the whole ``organization-features`` document (with its policies)
+    last, as ``RESOURCE_ORDER`` has it.
     """
     total = SyncResult()
     imported_ids: dict[str, object] = {}
@@ -603,7 +600,7 @@ def apply_dir(
             f = _singleton_file(source, resource)
             if not f.is_file():
                 continue
-            body = resource.portable(strip_audit_fields(yaml.safe_load(f.read_text()) or {}))
+            body = strip_audit_fields(yaml.safe_load(f.read_text()) or {})
             console.print(f"\n[bold]{resource.name}[/bold]")
             try:
                 _put_singleton(client, resource, body)

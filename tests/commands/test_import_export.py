@@ -47,8 +47,6 @@ def test_new_resources_present_in_order():
     assert names.index("dataproducts") < names.index("example-data")
     # canonical full order
     assert names == [
-        "organization-settings",
-        "team-roles",
         "teams",
         "tags",
         "definitions",
@@ -69,7 +67,6 @@ def test_new_resources_present_in_order():
         "semantic-ontology",
         "email-templates",
         "organization-features",
-        "customization",
     ]
 
 
@@ -78,9 +75,8 @@ def test_organization_features_is_singleton_and_last():
     feat = by_name["organization-features"]
     assert feat.singleton is True
     assert feat.api_path == "organization/features"
-    # Applied after the content so a restrictive policy it carries cannot reject earlier imports;
-    # only the customization, which validates every write, follows it.
-    assert [r.name for r in RESOURCE_ORDER[-2:]] == ["organization-features", "customization"]
+    # Applied last so a restrictive policy it carries cannot reject earlier imports.
+    assert RESOURCE_ORDER[-1].name == "organization-features"
 
 
 def test_semantic_ontology_is_document_under_namespaces():

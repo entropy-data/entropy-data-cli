@@ -7,18 +7,17 @@ handling flags drive enumeration (export), upsert (import) and orchestration
 
 The canonical dependency order is:
 
-    organization-settings -> team-roles -> teams -> tags -> definitions ->
-    policies -> dataproduct-types -> output-port-types -> dataproductbuilders ->
-    sourcesystems -> certifications -> classification-schemes -> assets ->
+    teams -> tags -> definitions -> policies -> dataproduct-types ->
+    output-port-types -> dataproductbuilders -> sourcesystems ->
+    certifications -> classification-schemes -> assets ->
     datacontracts -> dataproducts -> example-data -> usecases -> access ->
     semantic-namespaces -> semantic-ontology -> email-templates ->
-    organization-features -> customization
+    organization-features
 
 Settings that enable something are written before the content, rules that check
-writes after it. The feature switches of ``organization-features`` are applied
+writes after it: the feature switches of ``organization-features`` are applied
 before the content (see ``FEATURE_POLICY_FIELDS``: the policies among them are held
-back), the whole document after it; ``customization`` comes last because it
-validates every data product and data contract written while it is in force.
+back), the whole document after it.
 
 Pruning walks this list in reverse so dependents are removed before their
 dependencies.
@@ -80,12 +79,6 @@ class Resource:
                 while it is off (``usecases``: ``useCasesEnabled``). Off on the source means
                 nothing to copy; off on the target is switched on before the writes when the
                 applied ``organization-features`` turns it on, and fails the resource otherwise
-    fields      for a singleton: the fields that travel; everything else the GET returns stays
-                on the instance (``organization-settings``: name, logo, support address, and
-                language travel, the vanity URL, host, plan, and SSO do not)
-    unset_if    for a singleton: ``(field, value)`` meaning the organization has not configured
-                the object (``team-roles``: ``mode`` ``default``), so there is nothing to copy;
-                strings compare case-insensitively
     artifact    whether this resource is written to / read from its own directory in
                 the artifact tree. ``False`` for a parent whose metadata now travels
                 inside its document child (``semantic-namespaces``): it is still listed
@@ -107,27 +100,7 @@ class Resource:
     document: bool = False
     unset_flag: str | None = None
     feature: str | None = None
-    fields: tuple[str, ...] | None = None
-    unset_if: tuple[str, object] | None = None
     artifact: bool = True
-
-    def is_unset(self, body: dict) -> bool:
-        """Whether a singleton's GET body means "not configured" (nothing of its own to copy)."""
-        if self.unset_flag and body.get(self.unset_flag):
-            return True
-        if self.unset_if:
-            key, value = self.unset_if
-            actual = body.get(key)
-            if isinstance(actual, str) and isinstance(value, str):
-                return actual.lower() == value.lower()
-            return actual == value
-        return False
-
-    def portable(self, body: dict) -> dict:
-        """The part of a singleton's body that travels between organizations."""
-        if self.fields is None:
-            return body
-        return {k: body[k] for k in self.fields if k in body}
 
     def path_for(self, parent_id: str | None = None) -> str:
         """Resolve ``api_path`` for a given parent id (identity for flat resources)."""
@@ -150,16 +123,6 @@ FEATURE_POLICY_FIELDS = (
 )
 
 RESOURCE_ORDER: list[Resource] = [
-    # Org-level singleton: name, logo, support address, and language. The vanity URL, host, plan, and
-    # SSO belong to the instance and never travel. Needs PUT /api/organization/settings.
-    Resource(
-        "organization-settings",
-        "organization/settings",
-        singleton=True,
-        fields=("fullName", "logoUrl", "supportEmailAddress", "language"),
-    ),
-    # Org-level singleton: custom team roles. Not copied while the source uses the default roles.
-    Resource("team-roles", "settings/team-roles", singleton=True, unset_if=("mode", "default")),
     Resource("teams", "teams", paginated=True, strip_members=True, topo_sort_parents=True),
     Resource("tags", "tags", paginated=True),
     Resource("definitions", "definitions", paginated=True),
@@ -204,9 +167,6 @@ RESOURCE_ORDER: list[Resource] = [
     # managedTagsPolicy, would otherwise reject tag and asset writes earlier in the same run.
     # Requires the app-side GET/PUT /api/organization/features endpoint (entropy-data#1521).
     Resource("organization-features", "organization/features", singleton=True),
-    # Org-level singleton, last: the customization validates every data product and data contract
-    # written while it is in force (a required field the source's own content lacks would reject it).
-    Resource("customization", "settings/customization", singleton=True),
 ]
 
 RESOURCE_BY_NAME: dict[str, Resource] = {r.name: r for r in RESOURCE_ORDER}
