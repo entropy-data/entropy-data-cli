@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Add `entropy-data dataproducts import-from-assets --asset <id> --owner <team>` to import assets of the catalog as a data product, as the wizard "Import from Asset" does: a schema with all its tables, tables of one schema, or one Power BI report or semantic model. It creates the data product, a data contract with the same ID and, for a semantic model of another tool, its semantic model. `--dry-run` shows what the import would create and writes nothing; `--id`, `--name`, `--description` and `--type` replace the defaults; `--related-asset` also imports a related Power BI artifact as a data product of its own; `--file` takes the request as JSON or YAML. It needs a server that has `POST /api/dataproducts/import/assets`.
+- `assets list` takes `--query`, `--type`, `--tag` and `--integration` (the last three repeatable) to browse the catalog, for example `assets list --source snowflake --type snowflake_schema --query sales`. They need a server whose `GET /api/assets` has `q`, `type`, `tag` and `integration`; an older server ignores them and lists every asset.
+- Add `entropy-data integrations test <externalId> --file <file>` to test whether the data platform accepts the credential of an asset import, with the file for `integrations put` and before it. Nothing is stored. Without a file, the stored credential of an existing import is tested. It exits with 1 when the platform refuses. It needs a server that has `POST /api/integrations/ingest/{externalId}/test-connection`.
+
 ## [0.3.34]
 
 - `integrations writers` knows the kind `snowflake-access`, the integrations that grant access agreements in Snowflake: `list`, `get`, `put`, `delete`, `written` (with `--what access-agreements|access-roles|team-roles`) and `retry-failed`. It needs a server that has `/api/integrations/snowflake-access`.

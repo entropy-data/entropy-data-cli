@@ -141,3 +141,47 @@ def test_assets_help():
     assert "put" in result.output
     assert "delete" in result.output
     assert "tags" in result.output
+
+
+@respx.mock
+def test_assets_list_browses_by_query_type_tag_and_integration(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    route = respx.get(f"{BASE_URL}/api/assets").mock(return_value=httpx.Response(200, json=ASSETS_LIST))
+    result = runner.invoke(
+        app,
+        [
+            "assets",
+            "list",
+            "--source",
+            "snowflake",
+            "--query",
+            "sales",
+            "--type",
+            "snowflake_schema",
+            "--type",
+            "snowflake_table",
+            "--tag",
+            "pii",
+            "--integration",
+            "snowflake-prod",
+        ],
+    )
+    assert result.exit_code == 0
+    params = route.calls[0].request.url.params
+    assert params["source"] == "snowflake"
+    assert params["q"] == "sales"
+    # A repeated option is a repeated parameter
+    assert params.get_list("type") == ["snowflake_schema", "snowflake_table"]
+    assert params.get_list("tag") == ["pii"]
+    assert params.get_list("integration") == ["snowflake-prod"]
+
+
+@respx.mock
+def test_assets_list_sends_no_browsing_parameter_unless_asked(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    route = respx.get(f"{BASE_URL}/api/assets").mock(return_value=httpx.Response(200, json=ASSETS_LIST))
+    result = runner.invoke(app, ["assets", "list"])
+    assert result.exit_code == 0
+    assert dict(route.calls[0].request.url.params) == {"p": "0"}

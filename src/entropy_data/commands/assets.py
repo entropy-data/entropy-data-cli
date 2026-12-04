@@ -35,15 +35,54 @@ def list_assets(
     source_id: Annotated[
         Optional[str], typer.Option("--source-id", help="Only assets whose info.sourceId equals this.")
     ] = None,
+    query: Annotated[
+        Optional[str],
+        typer.Option(
+            "--query",
+            "-q",
+            help="Only assets whose name, type, description or a custom property contains this text.",
+        ),
+    ] = None,
+    type: Annotated[
+        Optional[list[str]],
+        typer.Option("--type", help="Only assets of this info.type (e.g. snowflake_schema). Repeatable."),
+    ] = None,
+    tag: Annotated[
+        Optional[list[str]], typer.Option("--tag", help="Only assets that carry this tag. Repeatable.")
+    ] = None,
+    integration: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--integration",
+            help="Only assets that this asset import brought in (its externalId; 'none' for no import). Repeatable.",
+        ),
+    ] = None,
     output: Annotated[Optional[OutputFormat], typer.Option("--output", "-o", help="Output format.")] = None,
 ) -> None:
-    """List all data assets."""
+    """List data assets.
+
+    --source, --qualified-name and --source-id look up an asset by its exact platform name. --query, --type,
+    --tag and --integration browse the catalog, for example to find the assets to import as a data product:
+
+        entropy-data assets list --source snowflake --type snowflake_schema --query sales
+
+    The browsing options combine with each other and with --source, not with --qualified-name or --source-id.
+    """
     from entropy_data.cli import get_client, get_output_format, handle_error
 
     fmt = output or get_output_format()
     try:
         client = get_client()
-        params = {"p": page, "source": source, "qualifiedName": qualified_name, "sourceId": source_id}
+        params = {
+            "p": page,
+            "source": source,
+            "qualifiedName": qualified_name,
+            "sourceId": source_id,
+            "q": query,
+            "type": type or None,
+            "tag": tag or None,
+            "integration": integration or None,
+        }
         params = {k: v for k, v in params.items() if v is not None}
         data, has_next = client.list_resources(RESOURCE_PATH, params=params)
         print_resource_list(data, RESOURCE_TYPE, fmt, has_next_page=has_next, page=page)

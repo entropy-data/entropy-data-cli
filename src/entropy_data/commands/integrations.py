@@ -183,6 +183,67 @@ def put_integration(
         handle_error(e)
 
 
+@integrations_app.command("test")
+def check_integration_connection(
+    external_id: Annotated[str, typer.Argument(help="Integration externalId. It does not have to exist yet.")],
+    file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--file",
+            "-f",
+            help=(
+                "The file you would pass to 'integrations put' (use - for stdin): `configuration` with at least "
+                "`source`, and `credential`. Left out, the stored credential of an existing import is tested."
+            ),
+        ),
+    ] = None,
+    credential_file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--credential-file",
+            help="JSON or YAML file with the provider's credential (`type` and `details`); overrides the file's.",
+        ),
+    ] = None,
+    output: Annotated[Optional[OutputFormat], typer.Option("--output", "-o", help="Output format.")] = None,
+) -> None:
+    """Test whether the data platform accepts the credential of an asset import. Nothing is stored.
+
+    Run it with the file for 'integrations put' before you create an import or change its credential:
+
+        entropy-data integrations test snowflake-prod --file snowflake-prod.yaml
+        entropy-data integrations put snowflake-prod --file snowflake-prod.yaml
+
+    A secret left blank is tested with the stored secret of an existing import. Exits with 1 when the
+    platform cannot be reached or refuses the credential.
+    """
+    from entropy_data.cli import error_console, get_client, get_output_format, handle_error
+
+    fmt = output or get_output_format()
+    try:
+        body: dict = {}
+        if file is not None:
+            document = read_body(file)
+            if isinstance(document.get("configuration"), dict):
+                body["configuration"] = document["configuration"]
+            if document.get("credential") is not None:
+                body["credential"] = document["credential"]
+        if credential_file is not None:
+            body["credential"] = read_body(credential_file)
+        client = get_client()
+        # The server gives a platform 15 seconds to answer, so a slow one must not time out here first.
+        result = client.post_action_json(RESOURCE_PATH, external_id, "test-connection", body=body or None, timeout=60)
+        if fmt != OutputFormat.table:
+            print_resource(result, RESOURCE_TYPE, fmt)
+        elif result.get("success"):
+            print_success(f"Connection of '{external_id}' succeeded.")
+        else:
+            error_console.print(f"[red]Connection of '{external_id}' failed: {result.get('errorMessage')}[/red]")
+        if not result.get("success"):
+            raise SystemExit(1)
+    except Exception as e:
+        handle_error(e)
+
+
 @integrations_app.command("delete")
 def delete_integration(
     identifier: Annotated[str, typer.Argument(help="Integration externalId or display name.")],

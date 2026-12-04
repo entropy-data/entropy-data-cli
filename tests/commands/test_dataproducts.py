@@ -66,6 +66,156 @@ def test_dataproducts_import_from_git_file(monkeypatch, tmp_path):
     assert result.exit_code == 0
 
 
+ASSET_IMPORT_RESULT = {
+    "dryRun": False,
+    "dataProduct": {"id": "orders", "name": "Orders", "owner": "sales", "type": "source-aligned", "status": "draft"},
+    "dataContractId": "orders",
+    "outputPortAssets": ["sf.SALES.ORDERS.ORDER_LINES", "sf.SALES.ORDERS.CUSTOMERS"],
+    "relatedAssets": [],
+}
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_sends_the_selection_and_says_what_was_created(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(
+        return_value=httpx.Response(
+            201,
+            json=ASSET_IMPORT_RESULT,
+            headers={"location-html": "https://app.entropy-data.com/acme/dataproducts/orders"},
+        )
+    )
+    result = runner.invoke(
+        app,
+        [
+            "dataproducts",
+            "import-from-assets",
+            "--asset",
+            "sf.SALES.ORDERS",
+            "--owner",
+            "sales",
+            "--id",
+            "orders",
+            "--name",
+            "Orders",
+        ],
+    )
+    assert result.exit_code == 0
+    assert json.loads(respx.calls[0].request.content) == {
+        "assets": ["sf.SALES.ORDERS"],
+        "owner": "sales",
+        "id": "orders",
+        "name": "Orders",
+    }
+    output = " ".join(result.output.split())
+    assert "Data product 'orders' (Orders) imported with status draft, owned by sales." in output
+    assert "Data contract 'orders' created." in output
+    assert "sf.SALES.ORDERS.ORDER_LINES, sf.SALES.ORDERS.CUSTOMERS" in output
+    assert "https://app.entropy-data.com/acme/dataproducts/orders" in output
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_dry_run_writes_nothing_and_offers_related_assets(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    dry_run = {
+        "dryRun": True,
+        "dataProduct": {
+            "id": "finance-report",
+            "name": "Finance Report",
+            "owner": "finance",
+            "type": "powerbi-report",
+            "status": "active",
+        },
+        "outputPortAssets": ["pbi.report"],
+        "relatedAssets": [
+            {
+                "id": "pbi.model",
+                "name": "Finance Model",
+                "type": "powerbi_semantic_model",
+                "dataProductId": "finance-model",
+                "selected": False,
+                "skipped": False,
+            }
+        ],
+    }
+    respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(return_value=httpx.Response(200, json=dry_run))
+    result = runner.invoke(
+        app, ["dataproducts", "import-from-assets", "-a", "pbi.report", "--owner", "finance", "--dry-run"]
+    )
+    assert result.exit_code == 0
+    assert json.loads(respx.calls[0].request.content) == {"assets": ["pbi.report"], "owner": "finance", "dryRun": True}
+    output = " ".join(result.output.split())
+    assert "Dry run: nothing was written." in output
+    assert "Data product 'finance-report' (Finance Report) would be imported with status active" in output
+    assert "Data contract" not in output
+    assert "Add --related-asset pbi.model to import it too." in output
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_json_prints_the_response(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(
+        return_value=httpx.Response(201, json=ASSET_IMPORT_RESULT)
+    )
+    result = runner.invoke(
+        app,
+        ["dataproducts", "import-from-assets", "--asset", "sf.SALES.ORDERS", "--owner", "sales", "-o", "json"],
+    )
+    assert result.exit_code == 0
+    assert json.loads(result.output) == ASSET_IMPORT_RESULT
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_file_with_options_on_top(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(
+        return_value=httpx.Response(201, json=ASSET_IMPORT_RESULT)
+    )
+    body_file = tmp_path / "import.yaml"
+    body_file.write_text("assets:\n  - pbi.report\nowner: finance\nrelatedAssets:\n  - pbi.model\ndryRun: true\n")
+    result = runner.invoke(
+        app, ["dataproducts", "import-from-assets", "--file", str(body_file), "--owner", "controlling"]
+    )
+    assert result.exit_code == 0
+    assert json.loads(respx.calls[0].request.content) == {
+        "assets": ["pbi.report"],
+        "owner": "controlling",
+        "relatedAssets": ["pbi.model"],
+        # The file asks for a dry run; leaving out --dry-run does not turn it off
+        "dryRun": True,
+    }
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_needs_an_asset_and_an_owner(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    route = respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(return_value=httpx.Response(201))
+    result = runner.invoke(app, ["dataproducts", "import-from-assets", "--asset", "sf.SALES.ORDERS"])
+    assert result.exit_code != 0
+    assert not route.called
+
+
+@respx.mock
+def test_dataproducts_import_from_assets_reports_a_refusal(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    respx.post(f"{BASE_URL}/api/dataproducts/import/assets").mock(
+        return_value=httpx.Response(
+            409, json={"status": 409, "detail": "A data product with the id 'orders' already exists"}
+        )
+    )
+    result = runner.invoke(
+        app, ["dataproducts", "import-from-assets", "--asset", "sf.SALES.ORDERS", "--owner", "sales"]
+    )
+    assert result.exit_code == 1
+    assert "A data product with the id 'orders' already exists" in " ".join(result.output.split())
+
+
 @respx.mock
 def test_dataproducts_star(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
