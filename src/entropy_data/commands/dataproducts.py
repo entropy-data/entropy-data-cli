@@ -5,7 +5,15 @@ from typing import Annotated, Optional
 
 import typer
 
-from entropy_data.output import OutputFormat, print_link, print_resource, print_resource_list, print_success
+from entropy_data.output import (
+    OutputFormat,
+    console,
+    print_data,
+    print_link,
+    print_resource,
+    print_resource_list,
+    print_success,
+)
 from entropy_data.util import read_body
 
 dataproducts_app = typer.Typer(no_args_is_help=True)
@@ -162,6 +170,157 @@ def import_dataproduct_from_git(
         print_success("Data product imported from Git.")
     except Exception as e:
         handle_error(e)
+
+
+@dataproducts_app.command("import-from-assets")
+def import_dataproduct_from_assets(
+    asset: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--asset",
+            "-a",
+            help=(
+                "ID of an asset to import. Repeatable. A schema stands for all its tables; "
+                "otherwise name tables of one schema, or one Power BI report or semantic model."
+            ),
+        ),
+    ] = None,
+    owner: Annotated[Optional[str], typer.Option("--owner", help="ID of the team that owns the data product.")] = None,
+    id: Annotated[
+        Optional[str],
+        typer.Option("--id", help="ID of the data product. Left out, it is derived from the name of the asset."),
+    ] = None,
+    name: Annotated[
+        Optional[str], typer.Option("--name", help="Name of the data product. Left out, the name of the asset.")
+    ] = None,
+    description: Annotated[
+        Optional[str], typer.Option("--description", help="Description of the data product.")
+    ] = None,
+    type: Annotated[
+        Optional[str],
+        typer.Option("--type", help="ID of the data product type. Left out, the default of the organization."),
+    ] = None,
+    related_asset: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--related-asset",
+            help=(
+                "ID of a related Power BI artifact to import as a data product of its own. Repeatable. "
+                "A dry run lists the candidates; none is imported unless named."
+            ),
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Show what the import would create, and write nothing."),
+    ] = False,
+    file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--file",
+            "-f",
+            help="JSON or YAML file with the request body (use - for stdin). The options above override its values.",
+        ),
+    ] = None,
+    output: Annotated[Optional[OutputFormat], typer.Option("--output", "-o", help="Output format.")] = None,
+) -> None:
+    """Import assets of the catalog as a data product, as the wizard "Import from Asset" does.
+
+    Creates the data product with one output port over the assets, a data contract with the same ID built
+    from their columns, and, for a semantic model of another tool, its semantic model. Find the assets with
+    'entropy-data assets list', check the selection with --dry-run, then import:
+
+        entropy-data assets list --source snowflake --type snowflake_schema --query sales -o json
+        entropy-data dataproducts import-from-assets --asset snowflake-prod.SALES.ORDERS --owner sales --dry-run
+        entropy-data dataproducts import-from-assets --asset snowflake-prod.SALES.ORDERS --owner sales --id orders
+
+    The import never overwrites: an ID that a data product or data contract already has is refused. Change
+    the imported data product afterwards with 'entropy-data dataproducts put'.
+    """
+    from entropy_data.cli import get_client, get_output_format, handle_error
+
+    fmt = output or get_output_format()
+    try:
+        body = _build_asset_import_body(
+            file=file,
+            assets=asset,
+            owner=owner,
+            id=id,
+            name=name,
+            description=description,
+            type=type,
+            related_assets=related_asset,
+            dry_run=dry_run,
+        )
+        client = get_client()
+        response = client.http.request("POST", "/api/dataproducts/import/assets", json=body)
+        result = response.json()
+        if fmt != OutputFormat.table:
+            print_data(result, fmt)
+            return
+        _print_asset_import(result)
+        print_link(response.headers.get("location-html"))
+    except Exception as e:
+        handle_error(e)
+
+
+def _build_asset_import_body(
+    file: Optional[Path],
+    assets: Optional[list[str]],
+    owner: Optional[str],
+    id: Optional[str],
+    name: Optional[str],
+    description: Optional[str],
+    type: Optional[str],
+    related_assets: Optional[list[str]],
+    dry_run: bool,
+) -> dict:
+    """Assemble the body of POST /api/dataproducts/import/assets from --file, with the options on top."""
+    body: dict = read_body(file) if file is not None else {}
+    options = {
+        "assets": assets or None,
+        "owner": owner,
+        "id": id,
+        "name": name,
+        "description": description,
+        "type": type,
+        "relatedAssets": related_assets or None,
+    }
+    body.update({key: value for key, value in options.items() if value is not None})
+    # --dry-run only ever turns a dry run on, so that a file with dryRun: true stays one.
+    if dry_run:
+        body["dryRun"] = True
+    if not body.get("assets") or not body.get("owner"):
+        raise typer.BadParameter("Provide at least one --asset and the --owner, or a --file that has them.")
+    return body
+
+
+def _print_asset_import(result: dict) -> None:
+    """Say in a few lines what the import created, or with a dry run what it would create."""
+    data_product = result["dataProduct"]
+    dry_run = bool(result.get("dryRun"))
+    created, also = ("would be imported", "would be created") if dry_run else ("imported", "created")
+    if dry_run:
+        console.print("[yellow]Dry run: nothing was written.[/yellow]")
+    print_success(
+        f"Data product '{data_product['id']}' ({data_product['name']}) {created} "
+        f"with status {data_product['status']}, owned by {data_product['owner']}."
+    )
+    if data_product.get("type"):
+        console.print(f"Type: {data_product['type']}")
+    if result.get("dataContractId"):
+        console.print(f"Data contract '{result['dataContractId']}' {also}.")
+    if result.get("semanticModelSourceAsset"):
+        console.print(f"Semantic model {also} from asset '{result['semanticModelSourceAsset']}', if it converts.")
+    console.print(f"Output port assets: {', '.join(result.get('outputPortAssets') or [])}")
+    for related in result.get("relatedAssets") or []:
+        label = f"Related asset '{related['id']}' ({related.get('type')})"
+        if related.get("skipped"):
+            console.print(f"{label}: skipped, a data product '{related['dataProductId']}' exists.")
+        elif related.get("selected"):
+            console.print(f"{label}: {created} as data product '{related['dataProductId']}'.")
+        else:
+            console.print(f"{label}: not imported. Add --related-asset {related['id']} to import it too.")
 
 
 @dataproducts_app.command("star")

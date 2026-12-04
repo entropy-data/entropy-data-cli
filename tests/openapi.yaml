@@ -608,6 +608,103 @@ paths:
         502:
           $ref: "#/components/responses/BadGateway"
           description: Error communicating with the Git provider
+  /api/dataproducts/import/assets:
+    post:
+      tags:
+        - Data Products
+      summary: Import a data product from assets
+      description: |
+        Creates a data product from assets of the catalog, as the wizard "Import from Asset" does: the data product
+        with one output port over the assets, a data contract with the id of the data product built from their columns,
+        and, for a semantic model of another tool (a Power BI semantic model, a Snowflake semantic view, a Databricks
+        metric view), a semantic model of the data product.
+
+        `assets` is one of:
+        - a schema, dataset or database: the data product covers all its tables
+        - tables and views of one schema
+        - one Power BI report or one Power BI semantic model
+        - one Snowflake semantic view or one Databricks metric view
+
+        A data product from Microsoft Fabric is created with the status `active`, every other one as a `draft`.
+        Find the assets with `GET /api/assets`, for example `?source=snowflake&type=snowflake_schema`.
+
+        With `dryRun`, nothing is written: the response says what the import would create, with the id, name and type
+        it would use, and every check of the import runs, including the permissions of the API key. Use it to check a
+        selection first, and pass the `id` it returns to the import to keep it.
+
+        The import never overwrites: an `id` that a data product or a data contract already has is refused with 409.
+        It is all or nothing: when it fails, nothing was created, also none of the `relatedAssets`, so the request can
+        be repeated as it was. Change the imported data product with `PUT /api/dataproducts/{id}`.
+
+        The API key needs the permissions to add a data product, a data contract (unless the assets are Power BI
+        artifacts) and a semantic model (if the response names a `semanticModelSourceAsset`, or a related Power BI
+        semantic model is imported too) for the team in `owner`.
+      operationId: importDataProductFromAssets
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              $ref: '#/components/schemas/DataProductAssetImportRequest'
+            examples:
+              schema:
+                summary: A schema with all its tables, checked first
+                value:
+                  assets:
+                    - snowflake-prod.SALES.ORDERS
+                  owner: sales
+                  dryRun: true
+              tables:
+                summary: Two tables of one schema, with an id and a name
+                value:
+                  assets:
+                    - snowflake-prod.SALES.ORDERS.ORDER_LINES
+                    - snowflake-prod.SALES.ORDERS.CUSTOMERS
+                  owner: sales
+                  id: order-lines
+                  name: Order Lines
+      responses:
+        200:
+          description: A dry run. What the import would create; nothing was written.
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/DataProductAssetImportResponse'
+        201:
+          description: The data product was created
+          headers:
+            Location:
+              description: The URL of the data product, `/api/dataproducts/{id}`.
+              schema:
+                type: string
+            location-html:
+              description: The URL of the data product in the web UI.
+              schema:
+                type: string
+                format: uri
+          content:
+            'application/json':
+              schema:
+                $ref: '#/components/schemas/DataProductAssetImportResponse'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: |
+            The request cannot be imported: `assets` or `owner` is missing, the team is unknown, an asset has a type
+            that cannot be imported or has no columns, the assets cannot be one data product (tables of different
+            schemas, a Power BI artifact or a semantic view together with other assets), or a related asset is not
+            one of the `relatedAssets` of a dry run. The `detail` says which.
+        403:
+          $ref: "#/components/responses/Forbidden"
+          description: The API key lacks a permission the import needs for the team in `owner`
+        404:
+          $ref: "#/components/responses/NotFound"
+          description: An asset in `assets` does not exist
+        409:
+          $ref: "#/components/responses/Conflict"
+          description: A data product, or a data contract, with the `id` already exists
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The `id` is not a valid id, or does not match the id pattern of the data product type
   /api/dataproducts/{id}/gitconnection:
     parameters:
       - name: id
@@ -5558,6 +5655,10 @@ paths:
         With `source`, `qualifiedName`, or `sourceId`, only assets matching every given parameter exactly are returned.
         A connector uses this to find an asset that was created before the platform object existed, for example
         `?source=unity&qualifiedName=sales.orders.order_lines`.
+
+        With `q`, `type`, `tag`, or `integration`, the list is narrowed the way the asset pages narrow it, for example
+        to find the assets to import as a data product: `?source=snowflake&type=snowflake_schema&q=sales`.
+        These can be combined with each other and with `source`, but not with `qualifiedName` or `sourceId`.
       operationId: getAssets
       parameters:
         - in: query
@@ -5585,6 +5686,36 @@ paths:
             type: string
           required: false
           description: Only assets whose `info.sourceId` equals this value.
+        - in: query
+          name: q
+          schema:
+            type: string
+          required: false
+          description: Only assets whose name, type, description, or a custom property contains this text, ignoring case.
+        - in: query
+          name: type
+          schema:
+            type: array
+            items:
+              type: string
+          required: false
+          description: Only assets whose `info.type` is one of these values, for example `snowflake_schema`. Repeat the parameter for several types.
+        - in: query
+          name: tag
+          schema:
+            type: array
+            items:
+              type: string
+          required: false
+          description: Only assets that carry one of these tags, as a tag of their own or as an assigned tag. Repeat the parameter for several tags.
+        - in: query
+          name: integration
+          schema:
+            type: array
+            items:
+              type: string
+          required: false
+          description: Only assets that the asset import with one of these ids imported (see `/api/integrations/ingest`). `none` stands for assets that no import brought in. Repeat the parameter for several imports.
       responses:
         200:
           description: List of all data assets
@@ -5594,6 +5725,9 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Asset'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: An unknown `integration`, or `qualifiedName` or `sourceId` combined with `q`, `type`, `tag`, or `integration`
   /api/assets/{id}:
     parameters:
       - name: id
@@ -7408,6 +7542,50 @@ paths:
           $ref: "#/components/responses/Forbidden"
         404:
           $ref: "#/components/responses/NotFound"
+  /api/integrations/ingest/{integration}/test-connection:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration. It does not have to exist yet.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Ingest"
+      summary: Test the connection of an asset import
+      description: |
+        Test whether the data platform accepts a credential, as "Test connection" in the wizard does. Nothing is
+        stored. The body is the body of the `PUT`: send it here first, and to the `PUT` once `success` is `true`.
+        Of `configuration`, only `source` and `assetOwnerTeamExternalId` are read.
+
+        For an import that exists, the body may be left out: the stored credential is tested. A `credential` with a
+        secret field left blank is tested with the stored secret, so a changed host or user can be tested without
+        sending the secret again.
+
+        The test gives up after 15 seconds. Requires `INGESTION_EDIT` on the owning team, or organization-wide
+        authority for an import without an owning team, as storing the credential does.
+      operationId: testIngestIntegrationConnection
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestIntegrationRequest'
+      responses:
+        200:
+          description: The test ran. `success` says whether the platform accepted the credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestIntegrationConnectionTest'
+        400:
+          $ref: "#/components/responses/BadRequest"
+          description: >-
+            The source is missing or unsupported, the credential cannot be read, the credential is missing for an
+            import that does not exist yet, or the team is unknown.
+        403:
+          $ref: "#/components/responses/Forbidden"
   /api/integrations/ingest/{integration}/runs:
     parameters:
       - name: integration
@@ -13816,6 +13994,142 @@ components:
           additionalProperties: true
           example:
             serverType: "snowflake"
+    DataProductAssetImportRequest:
+      type: object
+      description: Assets of the catalog to import as one data product. A property left out takes the value the import wizard prefills.
+      required:
+        - assets
+        - owner
+      properties:
+        assets:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: The ids of the assets. A schema stands for all its tables.
+          example:
+            - snowflake-prod.SALES.ORDERS
+        owner:
+          type: string
+          description: The id of the team that owns the data product. The team must exist.
+          example: sales
+        id:
+          type: string
+          description: |
+            The id of the data product, and of its data contract. Left out, it is derived from the name of the asset,
+            or is a UUID where the organization generates ids.
+          example: orders
+        name:
+          type: string
+          description: The name of the data product. Left out, the name of the asset.
+          example: Orders
+        description:
+          type: string
+          description: The description of the data product. Left out, a Power BI artifact gets one that names it; other assets get none.
+        type:
+          type: string
+          description: |
+            The id of the data product type. Left out, a Power BI report gets `powerbi-report`, a Power BI semantic
+            model `powerbi-semanticmodel`, and every other asset the default type of the organization.
+          example: source-aligned
+        relatedAssets:
+          type: array
+          items:
+            type: string
+          description: |
+            The ids of the Power BI artifacts related to the selection that are imported as data products of their own,
+            with the same owner: the semantic model a report uses, or the reports that use a semantic model. Each must
+            be one of the `relatedAssets` a dry run returns. Left out, none is imported.
+        dryRun:
+          type: boolean
+          default: false
+          description: Answer with what the import would create, and write nothing.
+    DataProductAssetImportResponse:
+      type: object
+      description: What the import created, or with `dryRun` what it would create.
+      required:
+        - dryRun
+        - dataProduct
+        - outputPortAssets
+        - relatedAssets
+      properties:
+        dryRun:
+          type: boolean
+          description: Whether this is the answer to a dry run, so nothing was written.
+        dataProduct:
+          type: object
+          required:
+            - id
+            - name
+            - owner
+            - status
+          properties:
+            id:
+              type: string
+              example: orders
+            name:
+              type: string
+              example: Orders
+            owner:
+              type: string
+              description: The id of the owning team.
+              example: sales
+            type:
+              type: string
+              description: The id of the data product type. Left out when the organization has no default type.
+              example: source-aligned
+            status:
+              type: string
+              description: "`active` for an import from Microsoft Fabric, `draft` for every other."
+              enum:
+                - draft
+                - active
+            description:
+              type: string
+              description: Left out when the data product has none.
+        dataContractId:
+          type: string
+          description: The id of the data contract created with the data product, which is the id of the data product. Left out for Power BI artifacts, which get no data contract.
+          example: orders
+        semanticModelSourceAsset:
+          type: string
+          description: |
+            The id of the asset that is a semantic model of another tool. Its definition is also converted into a
+            semantic model of the data product. The data product is created also where the definition does not
+            convert; it then has no semantic model. Left out when the selection holds no such asset.
+        outputPortAssets:
+          type: array
+          items:
+            type: string
+          description: The ids of the assets of the output port. For a schema these are its tables.
+        relatedAssets:
+          type: array
+          description: The Power BI artifacts related to the selection that are still without a data product. Name their ids in `relatedAssets` of the request to import them too.
+          items:
+            type: object
+            required:
+              - id
+              - dataProductId
+              - selected
+              - skipped
+            properties:
+              id:
+                type: string
+                description: The id of the asset.
+              name:
+                type: string
+              type:
+                type: string
+                example: powerbi_report
+              dataProductId:
+                type: string
+                description: The id of the data product the asset is imported as, derived from its name.
+              selected:
+                type: boolean
+                description: Whether the request names the asset in `relatedAssets`.
+              skipped:
+                type: boolean
+                description: The asset was selected but is not imported, because a data product with `dataProductId` exists.
     GitImportRequest:
       type: object
       description: |
@@ -16415,6 +16729,19 @@ components:
           type: boolean
           nullable: true
           description: Whether the schedule is enabled. Omitted, it stays as it is; a new import is enabled.
+    IngestIntegrationConnectionTest:
+      type: object
+      description: The result of a connection test of an asset import.
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+          description: Whether the data platform accepted the credential.
+        errorMessage:
+          type: string
+          description: Why the platform could not be reached or refused the credential. Left out on success.
+          example: Snowflake did not accept the user name or the password.
     IngestionRun:
       type: object
       required:

@@ -103,6 +103,28 @@ entropy-data semantics branches blast-radius sales add-credit-limit
 entropy-data semantics branches merge sales add-credit-limit
 ```
 
+### From a data platform to data products
+
+Connect a data platform, wait for its assets, and turn them into data products, the way the wizards of the web UI do:
+
+```bash
+# Test the credential, then create the asset import and run it once
+entropy-data integrations test snowflake-prod --file snowflake-prod.yaml
+entropy-data integrations put snowflake-prod --file snowflake-prod.yaml
+entropy-data integrations run snowflake-prod --wait
+
+# Find the schemas it brought in
+entropy-data assets list --integration snowflake-prod --type snowflake_schema
+
+# Check what importing a schema would create, then import it
+entropy-data dataproducts import-from-assets --asset snowflake-prod.SALES.ORDERS --owner sales --dry-run
+entropy-data dataproducts import-from-assets --asset snowflake-prod.SALES.ORDERS --owner sales --id orders --name Orders
+```
+
+`snowflake-prod.yaml` holds `configuration` (`source`, `name`, `scheduleExpression`, `filters`, `assetOwnerTeamExternalId`) and `credential` (`type` and `details`), as `integrations put --help` describes. Keep the credential out of the file with `--credential-file`.
+
+`import-from-assets` takes a schema (the data product covers all its tables), tables of one schema, or one Power BI report or semantic model. The data product starts as a draft with a data contract of the same ID; an import from Microsoft Fabric is active and has no data contract. `--dry-run` runs every check of the import, including the permissions of the API key, and prints the ID, name and type it would use. The import never overwrites an existing data product or data contract. Change the result with `dataproducts put` and `datacontracts put`.
+
 ### Time ranges and paging for usage, lineage, and test results
 
 `usage list`, `lineage list`, and `test-results list` show the newest records first, one page at a time (100 per page, 10 for test results):
@@ -128,7 +150,7 @@ The server applies these filters. A server from before that feature ignores them
 entropy-data [--version] [--connection NAME] [--output table|json|yaml] [--debug] [--timeout SECONDS]
 
   connection      list | get | add | remove | set-default | test
-  dataproducts    list | get | put | delete | import-from-git | star | unstar | star-status | stargazers | gitconnection ...
+  dataproducts    list | get | put | delete | import-from-git | import-from-assets [--dry-run] | star | unstar | star-status | stargazers | gitconnection ...
   datacontracts   list | get | put | test | delete | yaml | generate | import-from-git | gitconnection ...
                   branches list | create | get | put | yaml | changes | rebase | merge | delete
   access          list | get | put | delete | approve | reject [--reason] | cancel [--reason] [--end] | request
@@ -144,11 +166,11 @@ entropy-data [--version] [--connection NAME] [--output table|json|yaml] [--debug
   custom-quality-checks get
   test-results    list | get | publish | delete
   costs           list | add (upsert) | delete
-  assets          list | get | put | delete | tags ...
+  assets          list [--query] [--type] [--tag] [--integration] | get | put | delete | tags ...
   tags            list | get | put | delete
   api-keys        create | delete
   connectors      list | get | put | delete
-  integrations    list | get | put | delete | runs | runs-get | runs-latest | run | cancel | writers ... | unity-catalog-metadata ...
+  integrations    list | get | put | test | delete | runs | runs-get | runs-latest | run | cancel | writers ... | unity-catalog-metadata ...
   organization    get | put | set | members ... | features get | put | git-credentials ...
   settings        get-customization | put-customization | get-scim-mapping | put-scim-mapping | team-roles ... | email-templates ... | dataproduct-types ... | output-port-types get | put | delete
   events          poll

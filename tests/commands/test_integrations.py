@@ -349,3 +349,55 @@ def test_integrations_delete_with_and_without_assets(monkeypatch, tmp_path):
     result = runner.invoke(app, ["integrations", "delete", EXTERNAL_ID, "--delete-assets"])
     assert result.exit_code == 0, result.output
     assert "deleteAssets=true" in str(respx.calls[-1].request.url)
+
+
+@respx.mock
+def test_integrations_test_sends_the_put_file_and_reports_success(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    route = respx.post(f"{BASE_URL}/api/integrations/ingest/snowflake-prod/test-connection").mock(
+        return_value=httpx.Response(200, json={"success": True})
+    )
+    document = {
+        "configuration": {"source": "snowflake", "name": "Snowflake Prod", "scheduleExpression": "0 0 2 * * ?"},
+        "credential": {"type": "pat", "details": {"account": "acme", "user": "svc", "pat": "s3cret"}},
+        "enabled": False,
+    }
+    body_file = tmp_path / "snowflake-prod.json"
+    body_file.write_text(json.dumps(document))
+    result = runner.invoke(app, ["integrations", "test", "snowflake-prod", "--file", str(body_file)])
+    assert result.exit_code == 0
+    assert "Connection of 'snowflake-prod' succeeded." in result.output
+    # Only what the test reads is sent
+    assert json.loads(route.calls[0].request.content) == {
+        "configuration": document["configuration"],
+        "credential": document["credential"],
+    }
+
+
+@respx.mock
+def test_integrations_test_without_a_file_tests_the_stored_credential(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    route = respx.post(f"{BASE_URL}/api/integrations/ingest/snowflake-prod/test-connection").mock(
+        return_value=httpx.Response(200, json={"success": True})
+    )
+    result = runner.invoke(app, ["integrations", "test", "snowflake-prod"])
+    assert result.exit_code == 0
+    assert route.calls[0].request.content == b""
+
+
+@respx.mock
+def test_integrations_test_exits_with_1_and_says_why_the_platform_refused(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CONFIG_FILE", tmp_path / "config.toml")
+    monkeypatch.setenv("ENTROPY_DATA_API_KEY", "test-key")
+    respx.post(f"{BASE_URL}/api/integrations/ingest/snowflake-prod/test-connection").mock(
+        return_value=httpx.Response(200, json={"success": False, "errorMessage": "Snowflake did not accept the token."})
+    )
+    result = runner.invoke(app, ["integrations", "test", "snowflake-prod"])
+    assert result.exit_code == 1
+    assert "Snowflake did not accept the token." in " ".join(result.output.split())
+
+    as_json = runner.invoke(app, ["integrations", "test", "snowflake-prod", "-o", "json"])
+    assert as_json.exit_code == 1
+    assert json.loads(as_json.stdout) == {"success": False, "errorMessage": "Snowflake did not accept the token."}
