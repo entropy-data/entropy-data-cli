@@ -47,6 +47,16 @@ tags:
       A semantic model can belong to a data product, which it names as `dataProduct` in its root `ENTROPY_DATA`
       nonportable extension. The data product is optional, and a data product has at most one semantic model.
       The API reads and writes the Ossie document as JSON; the YAML form is available as `semantic_model.yaml`.
+  - name: Ossie REST API
+    description: >-
+      The semantic models in the standard REST API of [Apache Ossie](https://github.com/apache/ossie), for Ossie
+      clients such as query engines, BI tools and AI agents. An Ossie client takes `https://<host>/api/ossie` as its
+      server URL. The API serves the same models with the same permissions as the Semantic Models endpoints. A model
+      is exchanged as `application/vnd.ossie+json`. YAML is the authoring format, which clients convert before they
+      call the API. Every model has a strong `ETag`. `PUT` and `DELETE` must send it as `If-Match`: without it the
+      answer is `428`, and a stale value gives `412`. The path takes the name of a model, which must match
+      `^[A-Za-z0-9_-]+$`, and these routes create no model with the name of another model. Documents are served as
+      version `0.3.0.dev0`, also a model stored as `0.2.0.dev0`. Errors are problem details.
   - name: Access
     description: Access (formerly known as "Data Usage Agreements") represents the edges in the graph. They connect a consuming data product with an output port of a providing data product. When active, the consumer should be able to access the data.
   - name: Source Systems
@@ -116,6 +126,13 @@ tags:
       consumer is put in the group; when it ends, the consumer is taken out unless another active agreement on the
       port still needs it. Manage the integration and its credential, see the agreements it granted and the groups it
       keeps, and retry those that failed.
+  - name: "Integrations: Snowflake Permissions"
+    description: >-
+      Integrations that grant access agreements in Snowflake: each Snowflake output port gets a role that holds
+      read access to the tables its data contract names. When an access agreement on the port becomes active, the
+      consumer is granted the role; when it ends, the role is taken back unless another active agreement on the port
+      still needs it. Manage the integration and its credential, see the agreements it granted and the roles it
+      keeps, and retry those that failed.
   - name: "Integrations: PostgreSQL Metadata"
     description: >-
       Integrations that write data contract descriptions to PostgreSQL whenever a data contract changes: the table's
@@ -157,7 +174,10 @@ paths:
       tags:
         - Data Products
       summary: Get all data products
-      description: Get all data products of an organization. For performance reasons, this endpoint may return only top-level properties of the data products. Use the GET /api/dataproducts/{id} endpoint to get all details.
+      description: |
+        Get all data products of an organization. For performance reasons, this endpoint may return only top-level properties of the data products. Use the GET /api/dataproducts/{id} endpoint to get all details.
+
+        Private and restricted data products are listed only when the API key may see them. An organization-scoped key sees all of them, a team-scoped key those of its team and the teams below it. A user-scoped key sees what its user sees in the application: those of the user's teams and the teams below them, or all of them when the user is an organization owner.
       operationId: getDataProducts
       parameters:
         - in: query
@@ -455,7 +475,7 @@ paths:
                   $ref: "#/components/examples/opendataproductstandard"
         404:
           $ref: "#/components/responses/NotFound"
-          description: Data product not found
+          description: Data product not found, or it is private or restricted and the API key may not see it. The key sees the same data products as in the list.
     delete:
       summary: Delete a data product
       operationId: deleteDataProduct
@@ -506,7 +526,7 @@ paths:
                   - starredByMe
         404:
           $ref: "#/components/responses/NotFound"
-          description: Data product not found
+          description: Data product not found, or the API key may not see it
     put:
       tags:
         - Data Products
@@ -521,7 +541,7 @@ paths:
           description: The API key is not user-scoped.
         404:
           $ref: "#/components/responses/NotFound"
-          description: Data product not found
+          description: Data product not found, or the API key may not see it
     delete:
       tags:
         - Data Products
@@ -536,7 +556,7 @@ paths:
           description: The API key is not user-scoped.
         404:
           $ref: "#/components/responses/NotFound"
-          description: Data product not found
+          description: Data product not found, or the API key may not see it
   /api/dataproducts/{id}/stargazers:
     parameters:
       - name: id
@@ -728,7 +748,7 @@ paths:
                 $ref: '#/components/schemas/GitConnectionResponse'
         404:
           $ref: "#/components/responses/NotFound"
-          description: Data product or git connection not found
+          description: Data product or git connection not found, or the API key may not see the data product
     put:
       tags:
         - Data Products
@@ -3229,6 +3249,451 @@ paths:
             The semantic model cannot be saved with the document of the branch, and the detail lists all problems. Or
             the semantic model is connected to a git branch that takes reviewed changes only: merge the branch from
             its page in Entropy Data, which opens a pull or merge request.
+  /api/ossie/v1/config:
+    get:
+      tags:
+        - Ossie REST API
+      summary: Describe what this server supports
+      description: Open without credentials.
+      operationId: getOssieConfig
+      security: [ ]
+      responses:
+        200:
+          description: The capabilities of the server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OssieServerConfig'
+  /api/ossie/v1/models:
+    get:
+      tags:
+        - Ossie REST API
+      summary: List semantic models
+      description: >-
+        Summaries of the semantic models of the organization, sorted by name. A model whose name does not match
+        `^[A-Za-z0-9_-]+$` is left out, so a page can hold fewer models than `page_size`.
+      operationId: getOssieModels
+      parameters:
+        - in: query
+          name: page_size
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - in: query
+          name: page_token
+          required: false
+          description: The `next_page_token` of the previous page.
+          schema:
+            type: string
+        - in: query
+          name: name_contains
+          required: false
+          description: Return only models whose name contains this text, case-insensitively.
+          schema:
+            type: string
+      responses:
+        200:
+          description: A page of model summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OssieListModelsResponse'
+        400:
+          description: The page size or the page token is not valid
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    post:
+      tags:
+        - Ossie REST API
+      summary: Create a semantic model
+      description: >-
+        Creates a semantic model. The rules and permissions are the ones of `PUT /api/semanticmodels/{id}` for a new
+        model. The answer is the stored document.
+      operationId: postOssieModel
+      parameters:
+        - in: header
+          name: Accept
+          required: false
+          description: >-
+            `application/vnd.ossie+json`, the default. The parameter `version` names a spec line, such as
+            `version="0.3"`. A line the server cannot serve gives `406`.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/vnd.ossie+json:
+            schema:
+              $ref: '#/components/schemas/SemanticModel'
+      responses:
+        201:
+          description: The semantic model was created
+          headers:
+            ETag:
+              description: The strong ETag of the model. Every save changes it, and it is never used again.
+              schema:
+                type: string
+            Location:
+              description: The path of the new model in this API.
+              schema:
+                type: string
+          content:
+            application/vnd.ossie+json:
+              schema:
+                $ref: '#/components/schemas/SemanticModel'
+        400:
+          description: The body is not valid JSON, or the document name does not match `^[A-Za-z0-9_-]+$`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        403:
+          description: The API key may not create this semantic model
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        406:
+          description: No representation matches Accept, or Content-Type names a spec line that the server cannot accept
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        409:
+          description: A semantic model with this name or this ID already exists, or somebody else saved at the same moment
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        413:
+          description: The document is larger than 10 MB
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        415:
+          description: The body is not `application/vnd.ossie+json`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        422:
+          description: >-
+            The document is not a valid semantic model. `errors` lists the problems as diagnostics with a `code` and a
+            JSON Pointer `path`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/ossie/v1/models/{name}:
+    parameters:
+      - name: name
+        in: path
+        description: The name of the semantic model, case-sensitive. A name that does not match the pattern gives `400`.
+        required: true
+        example: crm
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9_-]+$'
+    get:
+      tags:
+        - Ossie REST API
+      summary: Get a semantic model
+      description: The stored document as JSON.
+      operationId: getOssieModel
+      parameters:
+        - in: header
+          name: Accept
+          required: false
+          description: >-
+            `application/vnd.ossie+json`, the default. The parameter `version` names a spec line, such as
+            `version="0.3"`. A line the server cannot serve gives `406`.
+          schema:
+            type: string
+        - in: header
+          name: If-None-Match
+          required: false
+          schema:
+            type: string
+      responses:
+        200:
+          description: The semantic model
+          headers:
+            ETag:
+              description: The strong ETag of the model. Every save changes it, and it is never used again.
+              schema:
+                type: string
+          content:
+            application/vnd.ossie+json:
+              schema:
+                $ref: '#/components/schemas/SemanticModel'
+        304:
+          description: The model did not change since the ETag in If-None-Match.
+        400:
+          description: The path name or the document name does not match `^[A-Za-z0-9_-]+$`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        404:
+          description: Semantic model not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        406:
+          description: No representation matches Accept
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        409:
+          description: Several semantic models have this name. Rename all but one of them in Entropy Data.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    put:
+      tags:
+        - Ossie REST API
+      summary: Replace a semantic model
+      description: >-
+        Replaces an existing semantic model. It creates no model: use `POST /api/ossie/v1/models`. The document name
+        must be the name in the path. The rules and permissions are the ones of `PUT /api/semanticmodels/{id}` for an
+        existing model.
+      operationId: putOssieModel
+      parameters:
+        - in: header
+          name: Accept
+          required: false
+          description: >-
+            `application/vnd.ossie+json`, the default. The parameter `version` names a spec line, such as
+            `version="0.3"`. A line the server cannot serve gives `406`.
+          schema:
+            type: string
+        - in: header
+          name: If-Match
+          required: true
+          description: >-
+            The strong ETag that the client last received. Without it the answer is `428`, and a stale or weak value
+            gives `412`.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/vnd.ossie+json:
+            schema:
+              $ref: '#/components/schemas/SemanticModel'
+      responses:
+        200:
+          description: The semantic model was replaced
+          headers:
+            ETag:
+              description: The strong ETag of the model. Every save changes it, and it is never used again.
+              schema:
+                type: string
+          content:
+            application/vnd.ossie+json:
+              schema:
+                $ref: '#/components/schemas/SemanticModel'
+        400:
+          description: The body is not valid JSON, a name does not match `^[A-Za-z0-9_-]+$`, or the document name is not the name in the path
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        403:
+          description: The API key may not change this semantic model
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        404:
+          description: Semantic model not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        406:
+          description: No representation matches Accept, or Content-Type names a spec line that the server cannot accept
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        409:
+          description: Several semantic models have this name. Rename all but one of them in Entropy Data.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        412:
+          description: If-Match does not match the current ETag
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        413:
+          description: The document is larger than 10 MB
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        415:
+          description: The body is not `application/vnd.ossie+json`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        422:
+          description: >-
+            The document is not a valid semantic model, or its ID is not the one of the model. `errors` lists the
+            problems as diagnostics with a `code` and a JSON Pointer `path`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        428:
+          description: The request has no If-Match header
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      tags:
+        - Ossie REST API
+      summary: Delete a semantic model
+      description: Takes the permission SEMANTICMODEL_DELETE on the owner team.
+      operationId: deleteOssieModel
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          description: >-
+            The strong ETag that the client last received. Without it the answer is `428`, and a stale or weak value
+            gives `412`.
+          schema:
+            type: string
+      responses:
+        204:
+          description: The semantic model was deleted
+        400:
+          description: The path name or the document name does not match `^[A-Za-z0-9_-]+$`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        403:
+          description: The API key has no SEMANTICMODEL_DELETE on the owner team
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        404:
+          description: Semantic model not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        409:
+          description: Several semantic models have this name. Rename all but one of them in Entropy Data.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        412:
+          description: If-Match does not match the current ETag
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        428:
+          description: The request has no If-Match header
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/ossie/v1/validate:
+    post:
+      tags:
+        - Ossie REST API
+      summary: Validate a document without storing it
+      description: >-
+        Checks syntax, schema and structure of a document. The rules of a save in the organization, such as the owner
+        team or the data product, are not checked.
+      operationId: validateOssieModel
+      requestBody:
+        required: true
+        content:
+          application/vnd.ossie+json:
+            schema:
+              $ref: '#/components/schemas/SemanticModel'
+      responses:
+        200:
+          description: The outcome. `valid` is false when `errors` is not empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OssieValidationResult'
+        400:
+          description: The body is not valid JSON
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        401:
+          description: The request has no credentials
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        413:
+          description: The document is larger than 10 MB
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        415:
+          description: The body is not `application/vnd.ossie+json`
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/access:
     get:
       tags:
@@ -6024,7 +6489,12 @@ paths:
       tags:
         - Classifications
       summary: Delete a classification scheme
-      description: Requires an organization-scoped API key with write access (`organization` scope).
+      description: >
+        Deletes the scheme and its classifications. Every other scheme keeps its customProperty:
+        deleting the default scheme (customProperty "classification") leaves the organization without
+        a default scheme until a scheme claims that field again. Values stored under the deleted
+        scheme's field on data products, data contracts, and concepts are kept but no longer read.
+        Requires an organization-scoped API key with write access (`organization` scope).
       operationId: deleteClassificationScheme
       parameters:
         - name: scheme
@@ -6633,7 +7103,7 @@ paths:
               properties:
                 displayName:
                   type: string
-                  description: A human-readable name for the API key.
+                  description: "A human-readable name for the API key. Omitted or blank: the team's name, e.g. `Checkout`, with a number added when the team already has a key of that name, e.g. `Checkout 2`."
                 scope:
                   type: string
                   enum:
@@ -9656,6 +10126,250 @@ paths:
           $ref: "#/components/responses/Forbidden"
         404:
           $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access:
+    get:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: List Snowflake permissions integrations
+      description: >-
+        The integrations that grant access agreements in Snowflake. They belong to the organization,
+        not to a team; a key limited to teams sees none.
+      operationId: listSnowflakeAccessIntegrations
+      parameters:
+        - in: query
+          name: enabled
+          schema:
+            type: boolean
+          required: false
+          description: Filter to integrations that grant, or to those switched off.
+      responses:
+        200:
+          description: The integrations, without credential and status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SnowflakeAccessIntegration'
+  /api/integrations/snowflake-access/{integration}:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: Get a Snowflake permissions integration
+      description: >-
+        The integration with its credential (secret excluded) and its `status`: the agreements it granted, the
+        events that wait, and its task. In the status, `inSync` counts the provisioned agreements and `failed` those
+        whose grant or revoke failed.
+      operationId: getSnowflakeAccessIntegration
+      responses:
+        200:
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeAccessIntegration'
+        404:
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: Create or update a Snowflake permissions integration
+      description: |
+        Create the integration, or change the name, the credential, the team roles and the enabled state of an
+        existing one. The credential is required on create; omit it on update to keep the stored credential.
+
+        The role of the credential needs `CREATE ROLE` and `MANAGE GRANTS` on the account, and `USAGE` on the
+        warehouse. It owns the roles it creates. A new integration grants the agreements that become active from
+        then on; agreements that are active already are not granted.
+
+        Requires `INGESTION_EDIT` with organization-wide authority.
+      operationId: putSnowflakeAccessIntegration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnowflakeAccessIntegrationRequest'
+      responses:
+        200:
+          description: The integration was updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeAccessIntegration'
+        201:
+          description: The integration was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeAccessIntegration'
+        400:
+          $ref: "#/components/responses/BadRequest"
+        403:
+          $ref: "#/components/responses/Forbidden"
+        409:
+          description: Another integration or asset import has this id.
+        422:
+          $ref: "#/components/responses/UnprocessableContent"
+          description: The externalId in the body does not match the one in the path.
+    delete:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: Delete a Snowflake permissions integration
+      description: >-
+        Remove the integration with its record of agreements and roles. The roles, their grantees and their
+        grants stay in Snowflake; deactivate the access agreements first to take the access back. Requires
+        `INGESTION_EDIT`.
+      operationId: deleteSnowflakeAccessIntegration
+      responses:
+        204:
+          description: The integration was deleted.
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access/{integration}/access-agreements:
+    parameters:
+      - name: integration
+        in: path
+        description: The identifier of the integration.
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: List the access agreements the integration granted
+      operationId: listSnowflakeAccessAgreements
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [provisioned, provisioning_failed, deprovisioned, deprovisioning_failed]
+          required: false
+      responses:
+        200:
+          description: One entry per access agreement the integration granted, or took back.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SnowflakeAccessAgreement'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access/{integration}/access-agreements/{accessAgreement}/retry:
+    parameters:
+      - name: integration
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: accessAgreement
+        in: path
+        description: The identifier of the access agreement.
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: Provision one access agreement again
+      description: >-
+        Grants an active agreement again, or takes back the grant of an inactive one, by the agreement's state now.
+        Requires `INGESTION_EDIT`.
+      operationId: retrySnowflakeAccessAgreement
+      responses:
+        200:
+          description: The agreement is in the queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeAccessActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access/{integration}/access-agreements/retry-failed:
+    parameters:
+      - name: integration
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: Retry the failed access agreements
+      description: Provisions every agreement whose grant or revoke failed again. Requires `INGESTION_EDIT`.
+      operationId: retryFailedSnowflakeAccessAgreements
+      responses:
+        200:
+          description: The number of agreements put in the queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeAccessActionResponse'
+        403:
+          $ref: "#/components/responses/Forbidden"
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access/{integration}/access-roles:
+    parameters:
+      - name: integration
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: List the roles of the output ports
+      description: >-
+        One role per output port the integration grants on. The role holds `USAGE` on the port's database and
+        schema and `SELECT` on each table or view the port's data contract names; other tables in the schema stay
+        unreadable. The consumers of the port's active access agreements are granted the role.
+      operationId: listSnowflakeAccessRoles
+      responses:
+        200:
+          description: The roles, one per output port.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SnowflakeAccessRole'
+        404:
+          $ref: "#/components/responses/NotFound"
+  /api/integrations/snowflake-access/{integration}/team-roles:
+    parameters:
+      - name: integration
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - "Integrations: Snowflake Permissions"
+      summary: List the team roles the integration keeps
+      operationId: listSnowflakeAccessTeamRoles
+      responses:
+        200:
+          description: One entry per consuming team, with the role that stands for it.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SnowflakeAccessTeamRole'
   /api/integrations/postgres-metadata:
     get:
       tags:
@@ -11078,7 +11792,12 @@ paths:
           description: Insufficient permission on the current or the requested owning team
         422:
           $ref: "#/components/responses/UnprocessableContent"
-          description: The YAML is invalid, two concepts share a name, or the requested owning team does not exist
+          description: >-
+            The document cannot be applied, and `detail` says why: the YAML does not parse, two
+            concepts share a name, two concepts or two relationships resolve to the same id, a
+            `group`, `owner` or `domain` names nothing that exists, a group would end up inside
+            itself, a prefix is used without being declared, or the requested owning team does not
+            exist. Nothing of the document is written.
   /api/semantics/experimental/namespaces/{namespace}/gitconnection:
     parameters:
       - name: namespace
@@ -11704,7 +12423,11 @@ paths:
           $ref: "#/components/responses/NotFound"
           description: Branch not found
         422:
-          description: The document is not a valid ontology, or two of its concepts share a name
+          $ref: "#/components/responses/UnprocessableContent"
+          description: >-
+            The document cannot be applied, and `detail` says why: the YAML does not parse, two
+            concepts share a name, two concepts or two relationships resolve to the same id, a
+            reference names nothing that exists, or a prefix is used without being declared
   /api/semantics/experimental/namespaces/{namespace}/branches/{branch}/changes:
     parameters:
       - name: namespace
@@ -12120,6 +12843,12 @@ components:
           description: >-
             Whether Insights v2 (preview) is switched on, the option under **Settings → Preview
             Features**. Null (the default) leaves it off, except for demo organizations.
+        startPageEnabled:
+          type: boolean
+          description: >-
+            Whether the new marketplace start page (preview) is switched on, the option under **Settings →
+            Preview Features**. Null (the default) leaves it off, except for demo organizations;
+            organizations created in the app start with true.
     ProblemDetail:
       type: object
       description: >-
@@ -12567,7 +13296,9 @@ components:
               readOnly: true
         roles:
           type: array
-          description: The roles requested by the consumer. Available roles are defined in the data contract.
+          description: >-
+            The roles requested by the consumer. Available roles are defined in the data contract. On an update, an
+            omitted list keeps the stored roles and an empty list removes them.
           items:
             type: string
           example: ["orders.analyst.eu.read", "orders.analyst.us.read"]
@@ -13743,6 +14474,91 @@ components:
           items:
             type: object
             additionalProperties: true
+    OssieServerConfig:
+      type: object
+      required: [spec_versions, media_types]
+      properties:
+        spec_versions:
+          type: array
+          description: The Ossie spec versions that the server reads and writes.
+          items:
+            type: string
+          example: ["0.3.0.dev0"]
+        media_types:
+          type: array
+          items:
+            type: string
+          example: ["application/vnd.ossie+json"]
+        features:
+          type: array
+          items:
+            type: string
+          example: ["models", "validate"]
+    OssieModelSummary:
+      type: object
+      required: [name, version]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9_-]+$'
+          example: crm
+        description:
+          type: string
+        version:
+          type: string
+          description: The Ossie spec version of the document.
+          example: 0.3.0.dev0
+        etag:
+          type: string
+          description: The current strong ETag of the model.
+          example: '"0d6f1c2e-6b0b-4a49-9a51-5f6f2f0e9a10-3"'
+        id:
+          type: string
+          description: The ID of the model in Entropy Data, which the other APIs take. An Entropy Data field.
+          example: crm
+    OssieListModelsResponse:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/OssieModelSummary'
+        next_page_token:
+          type: string
+          description: The token of the next page. Absent on the last page.
+    OssieDiagnostic:
+      type: object
+      description: An error or a warning about an Ossie document.
+      required: [code, message]
+      properties:
+        path:
+          type: string
+          description: A JSON Pointer into the document. Empty for the whole document.
+          example: /datasets/0/fields/1
+        code:
+          type: string
+          description: >-
+            The kind of finding. Clients must accept codes they do not know. The warning `name_not_addressable` says
+            that this server cannot store the model under its name.
+          example: name_not_addressable
+        message:
+          type: string
+    OssieValidationResult:
+      type: object
+      required: [valid, errors, warnings]
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/OssieDiagnostic'
+        warnings:
+          type: array
+          description: Findings that do not make the document invalid.
+          items:
+            $ref: '#/components/schemas/OssieDiagnostic'
     SemanticModelProblem:
       type: object
       description: A problem with a semantic model document.
@@ -14649,7 +15465,8 @@ components:
           example: Sensitive
         level:
           type: integer
-          description: Sensitivity level; higher is more sensitive. Used to roll up to the most sensitive value.
+          minimum: 0
+          description: Sensitivity level; higher is more sensitive. Used to roll up to the most sensitive value. Levels start at 0.
           example: 4
         description:
           type: string
@@ -16045,7 +16862,7 @@ components:
           type: string
           enum: [managed, entra]
           description: >-
-            How a consuming team becomes a member of an access group: `managed` keeps a group `entropy-data-<integration-id>-team-<team>`
+            How a consuming team becomes a member of an access group: `managed` keeps a group `entropy-data-<integration-id>-team-<team>-<team-id>`
             with the team's members, `entra` uses the team's group as the identity provider syncs it, found by the SCIM
             group name of the team's members.
         credential:
@@ -16098,7 +16915,10 @@ components:
           type: string
           enum: [managed, entra]
           nullable: true
-          description: Omitted on create, `managed`; omitted on update, the setting stays as it is.
+          description: >-
+            Omitted on create, `managed`; omitted on update, the setting stays as it is. A change works the access
+            agreements of teams and of data products again, so they move to the group now meant; a team that reads
+            through an Entra group loses the group the integration managed for it.
         enabled:
           type: boolean
           nullable: true
@@ -16120,7 +16940,7 @@ components:
         groupName:
           type: string
           description: The group of the agreement's output port, which carries the grant; the consumer is its member.
-          example: entropy-data-3f9a1c2e-port-orders-orders-v1
+          example: entropy-data-3f9a1c2e-port-orders-orders-v1-fd253c
         catalogName:
           type: string
           example: sales
@@ -16166,7 +16986,7 @@ components:
           type: string
         groupName:
           type: string
-          example: entropy-data-3f9a1c2e-port-orders-orders-v1
+          example: entropy-data-3f9a1c2e-port-orders-orders-v1-fd253c
         catalogName:
           type: string
           example: sales
@@ -16201,7 +17021,7 @@ components:
           enum: [managed, entra]
         groupName:
           type: string
-          example: entropy-data-3f9a1c2e-team-sales
+          example: entropy-data-3f9a1c2e-team-sales-1b7c4e
         notes:
           type: string
           nullable: true
@@ -16495,6 +17315,255 @@ components:
           type: string
           nullable: true
     SnowflakeMetadataActionResponse:
+      type: object
+      required:
+        - integrationExternalId
+        - count
+        - message
+      properties:
+        integrationExternalId:
+          type: string
+        count:
+          type: integer
+        message:
+          type: string
+    SnowflakeAccessIntegration:
+      type: object
+      required:
+        - externalId
+        - name
+        - enabled
+        - teamRoles
+      properties:
+        externalId:
+          type: string
+          description: User-facing identifier, unique within an organization among all integrations. The key used in all API paths.
+          example: warehouse-access
+        name:
+          type: string
+          example: Warehouse Access
+        description:
+          type: string
+          description: A note for the people who administer the integration; absent when there is none. Nothing else reads it.
+          example: Writes the data contracts of the sales domain.
+        enabled:
+          type: boolean
+          description: Whether the integration grants; a disabled one keeps storing the events that concern it and catches up once enabled again.
+        teamRoles:
+          type: string
+          enum: [managed, scim]
+          description: >-
+            Which role stands for a consuming team: `managed` keeps a role `ENTROPY_DATA_<integration-id>_TEAM_<team>_<team-id>`
+            granted to the team's members, `scim` uses the team's role as the identity provider provisions it, found by
+            the SCIM group name of the team's members.
+        credential:
+          type: object
+          nullable: true
+          description: The credential without its secret. Returned on the single-integration GET and after a PUT; omitted from the list view.
+          properties:
+            type:
+              type: string
+              enum: [privateKey, pat]
+            account:
+              type: string
+              nullable: true
+            baseUrl:
+              type: string
+              nullable: true
+            user:
+              type: string
+            role:
+              type: string
+              nullable: true
+            warehouse:
+              type: string
+              description: The warehouse every statement of the integration runs on.
+        status:
+          $ref: '#/components/schemas/SnowflakeMetadataStatus'
+    SnowflakeAccessIntegrationRequest:
+      type: object
+      required:
+        - name
+      properties:
+        externalId:
+          type: string
+          nullable: true
+          description: Optional, as the path names the integration. When given, it must match the id in the path; otherwise the request is refused with 422.
+          example: warehouse-access
+        name:
+          type: string
+          example: Warehouse Access
+        description:
+          type: string
+          description: A note for the people who administer the integration. Omitted, the stored one stays; an empty text removes it.
+          example: Writes the data contracts of the sales domain.
+        credential:
+          type: object
+          nullable: true
+          description: >-
+            The credential the integration grants with, in the shape the asset import of Snowflake takes it, plus
+            the warehouse its statements run on. Required on create; omit on update to keep the
+            stored credential. `privateKey` goes with type `privateKey`, an unencrypted PKCS#8 key; `pat` with type `pat`.
+          required:
+            - type
+            - user
+            - warehouse
+          properties:
+            type:
+              type: string
+              enum: [privateKey, pat]
+            account:
+              type: string
+              description: The account identifier. Either this or `baseUrl` is needed.
+              example: myorg-myaccount
+            baseUrl:
+              type: string
+              description: The account URL, for an account whose name cannot be used as a host name.
+              example: https://myorg-myaccount.snowflakecomputing.com
+            user:
+              type: string
+              description: The Snowflake user the integration grants with.
+            role:
+              type: string
+              nullable: true
+              description: The role to use; omitted, the default role of the user.
+            privateKey:
+              type: string
+              writeOnly: true
+              description: The PEM private key of the user, for type `privateKey`. Never returned.
+            pat:
+              type: string
+              writeOnly: true
+              description: A programmatic access token, for type `pat`. Never returned.
+            warehouse:
+              type: string
+              description: The warehouse every statement of the integration runs on.
+        teamRoles:
+          type: string
+          enum: [managed, scim]
+          nullable: true
+          description: >-
+            Omitted on create, `managed`; omitted on update, the setting stays as it is. A change works the access
+            agreements of teams and of data products again, so they move to the role now meant; a team that reads
+            through a role of the identity provider loses the role the integration managed for it.
+        enabled:
+          type: boolean
+          nullable: true
+    SnowflakeAccessAgreement:
+      type: object
+      required:
+        - accessAgreementExternalId
+        - consumerType
+        - roleName
+        - databaseName
+        - schemaFullName
+        - state
+      properties:
+        accessAgreementExternalId:
+          type: string
+        consumerType:
+          type: string
+          enum: [user, team, dataproduct, agent]
+        roleName:
+          type: string
+          description: >-
+            What the consumer was granted: the role of the agreement's output port, which holds the grants on the
+            contract's tables, or, for an agreement that names roles of the data contract, those roles, separated by
+            a comma. Roles of the data contract are the provider's; the integration creates none, and grants only
+            roles the output port's data contract defines.
+          example: ENTROPY_DATA_3F9A1C2E_PORT_ORDERS_ORDERS_V1_FD253C
+        databaseName:
+          type: string
+          example: SALES
+        schemaFullName:
+          type: string
+          example: SALES.ORDERS
+        state:
+          type: string
+          enum: [provisioned, provisioning_failed, deprovisioned, deprovisioning_failed]
+        notes:
+          type: string
+          nullable: true
+          description: What was left out and why, e.g. a team member without a Snowflake user.
+        lastError:
+          type: string
+          nullable: true
+        lastAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+        provisionedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deprovisionedAt:
+          type: string
+          format: date-time
+          nullable: true
+    SnowflakeAccessRole:
+      type: object
+      required:
+        - dataProductExternalId
+        - outputPortExternalId
+        - roleName
+        - databaseName
+        - schemaFullName
+        - tables
+        - missingTables
+      properties:
+        dataProductExternalId:
+          type: string
+        outputPortExternalId:
+          type: string
+        roleName:
+          type: string
+          example: ENTROPY_DATA_3F9A1C2E_PORT_ORDERS_ORDERS_V1_FD253C
+        databaseName:
+          type: string
+          example: SALES
+        schemaFullName:
+          type: string
+          example: SALES.ORDERS
+        tables:
+          type: array
+          description: The tables and views the role holds `SELECT` on, the ones the port's data contract names, by full name.
+          items:
+            type: string
+          example: [SALES.ORDERS.ORDERS, SALES.ORDERS.LINE_ITEMS]
+        missingTables:
+          type: array
+          description: >-
+            The tables the data contract names that Snowflake does not have. Nothing is granted on them, and the
+            access agreements on the port show as failed until they exist and are retried.
+          items:
+            type: string
+          example: []
+    SnowflakeAccessTeamRole:
+      type: object
+      required:
+        - teamExternalId
+        - mode
+        - roleName
+      properties:
+        teamExternalId:
+          type: string
+        mode:
+          type: string
+          enum: [managed, scim]
+        roleName:
+          type: string
+          example: ENTROPY_DATA_3F9A1C2E_TEAM_SALES_1B7C4E
+        notes:
+          type: string
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+        lastReconciledAt:
+          type: string
+          format: date-time
+          nullable: true
+    SnowflakeAccessActionResponse:
       type: object
       required:
         - integrationExternalId
