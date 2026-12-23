@@ -228,7 +228,8 @@ def test_apply_dir_strips_team_members(monkeypatch, tmp_path):
 
     result = runner.invoke(app, ["apply", "dir", str(src), "--include", "teams"])
     assert result.exit_code == 0, result.output
-    assert captured["body"]["members"] == []
+    # An empty list would remove the members of the existing team; only a missing key keeps them.
+    assert captured["body"] == {"id": "t1", "name": "T"}
 
 
 @respx.mock
