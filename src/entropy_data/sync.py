@@ -306,12 +306,17 @@ def _load_dir(resource_dir: Path, resource: Resource) -> list[tuple[str, dict]]:
     return entries
 
 
+def _without_members(body: dict) -> dict:
+    """Drop the key: an empty ``members`` list would remove the target's members, a missing one keeps them."""
+    return {k: v for k, v in body.items() if k != "members"}
+
+
 def _upsert_teams(
     client: EntropyDataClient, resource: Resource, api_path: str, entries: list[tuple[str, dict]]
 ) -> SyncResult:
     """Upsert teams parents-first, stripping members."""
     result = SyncResult()
-    teams = {rid: {"data": {**body, "members": []}, "parent": body.get("parent")} for rid, body in entries}
+    teams = {rid: {"data": _without_members(body), "parent": body.get("parent")} for rid, body in entries}
     imported: set[str] = set()
 
     while len(imported) < len(teams):
@@ -350,7 +355,7 @@ def _upsert(
 
     result = SyncResult()
     for rid, body in entries:
-        payload = {**body, "members": []} if resource.strip_members else body
+        payload = _without_members(body) if resource.strip_members else body
         try:
             client.put_resource(api_path, rid, payload)
             console.print(f"  [green]OK[/green]   {label_prefix}{rid}")

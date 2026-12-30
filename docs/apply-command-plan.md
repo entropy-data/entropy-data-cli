@@ -133,7 +133,7 @@ datacontracts → dataproducts → example-data → semantics → access
    but `RESOURCE_ORDER` in `import_export.py` omits it. Any `apply` built on the import path
    inherits this. Fix in the same work.
 2. **Members asymmetry.** The org-export *embeds* team members; `import` *strips* them
-   (`data["members"] = []`). Correct behavior, but it means the export zip is not a faithful
+   (leaves the `members` key out, so the target keeps its own). Correct behavior, but it means the export zip is not a faithful
    round-trip, and `apply` must own the strip itself.
 
 ---
