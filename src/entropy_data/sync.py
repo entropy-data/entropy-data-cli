@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from entropy_data.client import ApiError, EntropyDataClient, NotFoundError, _validate_resource_id
-from entropy_data.output import console, error_console
+from entropy_data.output import console, error_console, print_warnings
 from entropy_data.resources import (
     FEATURE_POLICY_FIELDS,
     RESOURCE_BY_NAME,
@@ -357,8 +357,9 @@ def _upsert(
     for rid, body in entries:
         payload = _without_members(body) if resource.strip_members else body
         try:
-            client.put_resource(api_path, rid, payload)
+            _, data = client.put_resource_with_response(api_path, rid, payload)
             console.print(f"  [green]OK[/green]   {label_prefix}{rid}")
+            print_warnings(data, indent="         ")
             result.ok += 1
             if resource.tag_assignments:
                 result.add(_apply_tag_assignments(client, rid, payload))

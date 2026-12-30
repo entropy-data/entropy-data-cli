@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `dataproducts put` and `datacontracts put` show the warnings of the server: problems that did not block the save, such as a property that is unknown and was not saved. `sync` and `apply dir` show them below the resource. At most 20 warnings per resource are shown, also for the `semanticmodels` commands. A server that sends no warnings works as before.
 - Fix: `sync`, `apply dir` and `import zip` keep the members and roles of a team that already exists on the target. Before, they sent an empty member list, which removed all of them.
 
 ## [0.3.35]

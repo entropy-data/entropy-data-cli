@@ -74,10 +74,15 @@ class EntropyDataClient:
 
     def put_resource(self, path: str, resource_id: str, body: dict) -> str | None:
         """PUT /api/{path}/{id}. Returns location-html URL if present."""
+        return self.put_resource_with_response(path, resource_id, body)[0]
+
+    def put_resource_with_response(self, path: str, resource_id: str, body: dict) -> tuple[str | None, object]:
+        """PUT /api/{path}/{id}. Returns (location-html URL if present, response JSON), for a response with warnings."""
         _validate_resource_id(resource_id)
         if "id" in body and body["id"] != resource_id:
             body = {**body, "id": resource_id}
-        return self.http.put_json(f"/api/{path}/{resource_id}", body).location_html
+        response = self.http.put_json(f"/api/{path}/{resource_id}", body)
+        return response.location_html, response.data
 
     def delete_resource(self, path: str, resource_id: str) -> None:
         """DELETE /api/{path}/{id}."""

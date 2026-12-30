@@ -6,16 +6,34 @@ from enum import Enum
 
 import yaml
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 console = Console()
 error_console = Console(stderr=True)
+
+# A large data contract can repeat a problem in every column.
+MAX_WARNINGS = 20
 
 
 class OutputFormat(str, Enum):
     table = "table"
     json = "json"
     yaml = "yaml"
+
+
+def print_warnings(data: object, indent: str = "") -> None:
+    """Print the ``warnings`` of a save response: problems that did not block the save.
+
+    A warning is a text or an object with a ``message``. An older server sends no body, so nothing is printed.
+    """
+    warnings = (data.get("warnings") if isinstance(data, dict) else None) or []
+    for warning in warnings[:MAX_WARNINGS]:
+        message = warning.get("message") if isinstance(warning, dict) else warning
+        # The text names places such as outputPorts[0], which must not be read as markup.
+        console.print(f"{indent}[yellow]Warning: {escape(str(message))}[/yellow]", soft_wrap=True)
+    if len(warnings) > MAX_WARNINGS:
+        console.print(f"{indent}[yellow]... and {len(warnings) - MAX_WARNINGS} more warnings.[/yellow]")
 
 
 def print_data(data, fmt: OutputFormat, stream=None) -> None:

@@ -5,7 +5,14 @@ from typing import Annotated, Optional
 
 import typer
 
-from entropy_data.output import OutputFormat, print_link, print_resource, print_resource_list, print_success
+from entropy_data.output import (
+    OutputFormat,
+    print_link,
+    print_resource,
+    print_resource_list,
+    print_success,
+    print_warnings,
+)
 from entropy_data.util import read_body
 
 datacontracts_app = typer.Typer(no_args_is_help=True)
@@ -101,8 +108,9 @@ def put_datacontract(
     try:
         body = read_body(file)
         client = get_client()
-        location = client.put_resource(RESOURCE_PATH, id, body)
+        location, data = client.put_resource_with_response(RESOURCE_PATH, id, body)
         print_success(f"Data contract '{id}' saved.")
+        print_warnings(data)
         print_link(location)
     except Exception as e:
         handle_error(e)
