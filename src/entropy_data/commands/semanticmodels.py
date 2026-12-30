@@ -13,6 +13,7 @@ from entropy_data.output import (
     print_resource,
     print_resource_list,
     print_success,
+    print_warnings,
 )
 from entropy_data.util import read_body
 
@@ -50,12 +51,6 @@ def _branch_path(id: str, branch: str) -> str:
 
     _validate_resource_id(branch)
     return f"{_branches_path(id)}/{branch}"
-
-
-def _print_warnings(data: object) -> None:
-    """What did not block the save, such as links to the ontology that do not resolve."""
-    for warning in (data.get("warnings") if isinstance(data, dict) else None) or []:
-        console.print(f"[yellow]Warning: {warning}[/yellow]")
 
 
 @semanticmodels_app.command("list")
@@ -128,7 +123,7 @@ def put_semanticmodel(
         # Not put_resource: it would set the document's id to the one in the path, and a rename is a document with another id.
         response = get_client().http.put_json(f"/api/{_model_path(id)}", read_body(file))
         print_success(f"Semantic model '{id}' saved.")
-        _print_warnings(response.data)
+        print_warnings(response.data)
         print_link(response.location_html)
     except Exception as e:
         handle_error(e)
@@ -362,7 +357,7 @@ def merge_branch(id: IdArgument, branch: BranchArgument, output: OutputOption = 
         response = get_client().http.post_json(f"/api/{_branch_path(id, branch)}/merge")
         if fmt == OutputFormat.table:
             print_success(f"Branch '{branch}' merged into semantic model '{id}'.")
-            _print_warnings(response.data)
+            print_warnings(response.data)
             print_link(response.location_html)
         else:
             print_data(response.data or {}, fmt)

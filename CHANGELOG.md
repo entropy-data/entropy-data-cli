@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `dataproducts put` and `datacontracts put` show the warnings of the server: problems that did not block the save, such as a property that is unknown and was not saved. `sync` and `apply dir` show them below the resource. At most 20 warnings per resource are shown, also for the `semanticmodels` commands. A server that sends no warnings works as before.
+
 ## [0.3.35]
 
 - Add `entropy-data dataproducts import-from-assets --asset <id> --owner <team>` to import assets of the catalog as a data product, as the wizard "Import from Asset" does: a schema with all its tables, tables of one schema, or one Power BI report or semantic model. It creates the data product, a data contract with the same ID and, for a semantic model of another tool, its semantic model. `--dry-run` shows what the import would create and writes nothing; `--id`, `--name`, `--description` and `--type` replace the defaults; `--related-asset` also imports a related Power BI artifact as a data product of its own; `--file` takes the request as JSON or YAML. It needs a server that has `POST /api/dataproducts/import/assets`.
